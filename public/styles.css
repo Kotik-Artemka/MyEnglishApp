@@ -796,3 +796,14 @@ button { color: inherit; }
 @media (min-width: 1180px) {
   .feed { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* tap individual words in titles too */
+.card h2 .w,
+.a-body h1 .w {
+  cursor: pointer; border-radius: 4px; padding: 1px 1px;
+  transition: background .12s, color .12s;
+}
+.card h2 .w:hover,
+.a-body h1 .w:hover { background: var(--accent-soft); }
+.card h2 .w:active,
+.a-body h1 .w:active { background: var(--accent-2); }

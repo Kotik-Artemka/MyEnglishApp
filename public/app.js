@@ -335,7 +335,7 @@ function featureCard(article) {
         <span class="sep">·</span>
         <span>${esc(relTime(article.published))}</span>
       </div>
-      <h2>${esc(article.title)}</h2>
+      <h2>${tokenize(article.title)}</h2>
       <div class="hook" data-id="${esc(article.id)}"></div>
       ${summary}
       <div class="foot">${icon("chevron")}</div>
@@ -391,7 +391,8 @@ function setupTranslator(inputId, goId, outId) {
 
 function bindCards() {
   feedEl.querySelectorAll(".card[data-id]").forEach((card) => {
-    card.addEventListener("click", () => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest(".w")) return;   // word tap shouldn't open the article
       state.inAppNav = true;
       location.hash = "#a/" + encodeURIComponent(card.dataset.id);
     });
@@ -606,7 +607,7 @@ function articleHtml(article) {
       <div class="a-meta">
         ${meta.join('<span class="sep">·</span>')}
       </div>
-      <h1>${esc(article.title)}</h1>
+      <h1>${textHtml(article.title)}</h1>
       <div class="hook a-hook" data-id="${esc(article.id)}"></div>
       ${lead}
       ${note}
@@ -740,7 +741,7 @@ function route() {
 
 let sheetCtx = null;
 
-function openSheet(wordText, sentenceIndex, countTap) {
+function openSheet(wordText, sentenceIndex, countTap, sentenceOverride) {
   const key = normalizeWord(wordText);
   const existed = !!store.words[key];
   const word = ensureWord(wordText);
@@ -750,7 +751,9 @@ function openSheet(wordText, sentenceIndex, countTap) {
     if (existed) word.enc = (word.enc || 0) + 1;
     word.taps = (word.taps || 0) + 1;
   }
-  const sentence = sentenceIndex != null ? (state.sentences[sentenceIndex] || "") : "";
+  const sentence = sentenceOverride != null
+    ? String(sentenceOverride)
+    : (sentenceIndex != null ? (state.sentences[sentenceIndex] || "") : "");
   if (sentence) word.sent = sentence.slice(0, 420);
   tagWord(word);
   word.last = Date.now();
@@ -1201,6 +1204,21 @@ document.addEventListener("click", (event) => {
       sentenceEl ? Number(sentenceEl.dataset.s) : null,
       true
     );
+    return;
+  }
+  if (wordEl && feedEl.contains(wordEl)) {
+    event.preventDefault();
+    event.stopPropagation();
+    const card = wordEl.closest(".card");
+    const article = card && state.articles.find((a) => a.id === card.dataset.id);
+    const titleEl = wordEl.closest("h2");
+    openSheet(
+      wordEl.dataset.w || wordEl.textContent,
+      null,
+      true,
+      (article && article.title) || (titleEl && titleEl.textContent) || ""
+    );
+    return;
   }
 });
 
