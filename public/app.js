@@ -337,6 +337,8 @@ function switchCategory(key) {
   renderTabs();
   rebuildRank(true);
   renderFeed();
+  // Safety net: some renders re-set overflow; make sure the article overlay is off.
+  closeArticle();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
