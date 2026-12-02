@@ -834,3 +834,31 @@ button { color: inherit; }
   .e-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; padding: 18px; }
   .e-note { margin: 18px 18px 0; }
 }
+
+/* bottom main menu + video + word cards */
+
+body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+.bottomnav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+  max-width: 1180px; margin: 0 auto;
+  display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(11, 12, 14, .88);
+  backdrop-filter: saturate(1.2) blur(18px); -webkit-backdrop-filter: saturate(1.2) blur(18px);
+  border-top: 1px solid var(--line);
+}
+.bottomnav::-webkit-scrollbar { display: none; }
+.bottomnav button {
+  flex: 1 0 auto; min-width: 56px; border: 0; background: transparent;
+  color: var(--dim); font: inherit; font-size: 10.5px; font-weight: 650;
+  padding: 8px 6px; border-radius: 12px; cursor: pointer; white-space: nowrap;
+}
+.bottomnav button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+
+.v-embed { margin-top: 10px; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg-2); }
+.v-embed iframe { width: 100%; height: 100%; border: 0; }
+.v-card { margin-bottom: 12px; }
+
+.card-flash { margin: 12px; }
+@media (min-width: 900px) { .card-flash { max-width: 640px; margin: 18px auto; } }

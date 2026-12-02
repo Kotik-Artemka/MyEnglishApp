@@ -12,6 +12,8 @@ const CATS = [
   ["humor", "Юмор"],
   ["translator", "Переводчик"],
   ["easy", "Лёгкое"],
+  ["video", "Видео"],
+  ["cards", "Карточки"],
 ];
 
 const LEVEL_UP = [3, 7, 12, 20, 32];   // score needed for L2..L6
@@ -22,6 +24,9 @@ const DEFAULT_STORE = () => ({
   cats: {},
   srcs: {},
   seen: {},
+  videoFavs: [],
+  videos: [],
+  cards: { date: "", done: [] },
   settings: { hook: true },
 });
 
@@ -35,6 +40,9 @@ function loadStore() {
       cats: raw.cats && typeof raw.cats === "object" ? raw.cats : {},
       srcs: raw.srcs && typeof raw.srcs === "object" ? raw.srcs : {},
       seen: raw.seen && typeof raw.seen === "object" ? raw.seen : {},
+      videoFavs: Array.isArray(raw.videoFavs) ? raw.videoFavs : [],
+      videos: Array.isArray(raw.videos) ? raw.videos : [],
+      cards: raw.cards && typeof raw.cards === "object" ? raw.cards : { date: "", done: [] },
       settings: Object.assign({ hook: true }, raw.settings || {}),
     };
   } catch (error) {
@@ -303,20 +311,40 @@ function rebuildRank(resetShown) {
 
 /* ------------------------------------------------------------------ feed */
 
+function switchCategory(key) {
+  if (state.category === key) return;
+  state.category = key;
+  renderTabs();
+  rebuildRank(true);
+  renderFeed();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderBottomNav() {
+  let nav = document.getElementById("bottomnav");
+  if (!nav) {
+    nav = document.createElement("nav");
+    nav.id = "bottomnav";
+    nav.className = "bottomnav";
+    nav.setAttribute("aria-label", "Главное меню");
+    document.body.appendChild(nav);
+  }
+  nav.innerHTML = CATS.map(([key, label]) => `
+    <button type="button" data-cat="${esc(key)}" aria-pressed="${key === state.category}"
+      aria-label="${esc(label)}" title="${esc(label)}">${label}</button>`).join("");
+  nav.querySelectorAll("button[data-cat]").forEach((button) => {
+    button.addEventListener("click", () => switchCategory(button.dataset.cat));
+  });
+}
+
 function renderTabs() {
   tabsEl.innerHTML = CATS.map(([key, label]) =>
     `<button class="tab" data-cat="${key}" aria-pressed="${key === state.category}">${esc(label)}</button>`
   ).join("");
   tabsEl.querySelectorAll(".tab").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (state.category === button.dataset.cat) return;
-      state.category = button.dataset.cat;
-      renderTabs();
-      rebuildRank(true);
-      renderFeed();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
+    button.addEventListener("click", () => switchCategory(button.dataset.cat));
   });
+  renderBottomNav();
 }
 
 function featureCard(article) {
@@ -472,6 +500,126 @@ function renderEasy() {
   feedEl.innerHTML = note + `<div class="e-list">${html}</div>`;
 }
 
+/* ------------------------------------------------------------------ video */
+
+function youtubeId(url) {
+  const value = String(url || "").trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(value)) return value;
+  const match = value.match(/(?:youtu\.be\/|v=|embed\/|shorts\/|\/)([A-Za-z0-9_-]{11})/);
+  return match ? match[1] : "";
+}
+
+function channelRef(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  const idMatch = value.match(/UC[A-Za-z0-9_-]{22}/);
+  if (idMatch) return idMatch[0];
+  const urlMatch = value.match(/(?:channel\/|@)([A-Za-z0-9_.-]+)/);
+  return (urlMatch ? urlMatch[1] : value).replace(/^@/, "").trim();
+}
+
+function renderVideo() {
+  const videos = store.videos.slice().reverse();
+  const favs = store.videoFavs.slice();
+  const favHtml = favs.length
+    ? `<div class="v-tags e-meta" style="margin:8px 0">${favs.map((c) => `<i>${esc(c)}</i>`).join("")}</div>` : "";
+  const list = videos.map((video) => {
+    const id = video.id || youtubeId(video.url);
+    const embed = id
+      ? `<div class="v-embed"><iframe src="https://www.youtube-nocookie.com/embed/${esc(id)}"
+           title="${esc(video.title || "YouTube")}" loading="lazy" allowfullscreen
+           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe></div>`
+      : `<a class="a-orig" href="${esc(video.url)}" target="_blank" rel="noopener">${esc(video.url)}</a>`;
+    return `<article class="e-card v-card" data-id="${esc(video.id || "")}">
+      <div class="e-meta"><span class="cat science">Видео</span><span>YouTube</span></div>
+      <h2 class="e-title">${esc(video.title || video.url)}</h2>${embed}</article>`;
+  }).join("");
+  feedEl.innerHTML = `
+    <div class="e-note">Отдельное пространство <b>Видео</b>. Отдельно от статей. Добавляй YouTube-ссылки и избранные каналы.
+      Избранные каналы сохраняются на телефоне и должны показываться чаще; парсинг YouTube-RSS/субтитры требуют доступа к YouTube + <code>yt-dlp</code>.</div>
+    <div class="v-add" style="margin:12px">
+      <div class="v-add-row">
+        <input id="v-url" class="v-input" placeholder="YouTube ссылка / video id…" autocomplete="off">
+        <button class="v-btn" id="v-add">Добавить</button>
+      </div>
+      <div class="v-add-row">
+        <input id="v-ch" class="v-input" placeholder="канал: UC… / @handle / ссылка…" autocomplete="off">
+        <button class="v-btn" id="v-fav">В избранное</button>
+      </div>
+    </div>
+    ${favHtml}
+    <div class="e-list">${list || `<div class="empty">${icon("inbox")}<p>Пока нет видео. Добавь YouTube-ссылку.</p></div>`}</div>`;
+  const addVideo = () => {
+    const url = document.getElementById("v-url").value.trim();
+    if (!url) return;
+    const id = youtubeId(url);
+    store.videos.push({ id, url, title: id ? "YouTube " + id : url, ts: Date.now() });
+    saveStore();
+    renderVideo();
+  };
+  const addFav = () => {
+    const ref = channelRef(document.getElementById("v-ch").value);
+    if (!ref) return;
+    if (!store.videoFavs.includes(ref)) store.videoFavs.push(ref);
+    saveStore();
+    renderVideo();
+  };
+  document.getElementById("v-add").addEventListener("click", addVideo);
+  document.getElementById("v-fav").addEventListener("click", addFav);
+}
+
+/* ------------------------------------------------------------------ cards */
+
+const CARDS_PER_DAY = 10;
+
+function cardPool() {
+  return Object.entries(store.words || {}).map(([key, word]) => ({ key, word }))
+    .filter((item) => item.word && item.word.t)
+    .sort((a, b) =>
+      ((b.word.taps || 0) + (b.word.enc || 0) - (b.word.bonus || 0)) -
+      ((a.word.taps || 0) + (a.word.enc || 0) - (a.word.bonus || 0)));
+}
+
+function renderCards() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (store.cards.date !== today) { store.cards.date = today; store.cards.done = []; saveStore(); }
+  const pool = cardPool().filter((item) => !(store.cards.done || []).includes(item.key));
+  const todays = pool.slice(0, CARDS_PER_DAY);
+  if (!todays.length) {
+    feedEl.innerHTML = `<div class="empty">${icon("book")}
+      <p>Карточек на сегодня нет. Тапай слова в статьях/заголовках, переводи их, добавляй свои в Словарик.</p></div>`;
+    return;
+  }
+  const item = todays[0];
+  const word = item.word;
+  const n = (store.cards.done || []).length + 1;
+  feedEl.innerHTML = `
+    <div class="e-note">Карточки слов · ${n}/${Math.min(CARDS_PER_DAY, todays.length + (store.cards.done.length || 0))} · сегодня ${CARDS_PER_DAY}</div>
+    <article class="e-card card-flash">
+      <div class="e-meta"><span class="cat tech">${esc(word.cat || "слово")}</span><span>${esc(word.pos || "")}</span></div>
+      <div class="sh-word" style="margin:14px 0">${esc(word.w)}</div>
+      <div id="card-answer" hidden>
+        <div class="sh-tr">${esc(word.t || "")}</div>
+        ${(word.alts || []).length ? `<div class="sh-alts">${word.alts.slice(0, 6).map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
+        ${word.sent ? `<div class="sh-sentence"><div class="sh-sent-en">${esc(word.sent)}</div></div>` : ""}
+      </div>
+      <div class="sh-actions">
+        <button class="v-btn" id="card-show">Показать ответ</button>
+        <button class="v-btn" id="card-next" hidden>Дальше</button>
+      </div>
+    </article>`;
+  document.getElementById("card-show").addEventListener("click", () => {
+    document.getElementById("card-answer").hidden = false;
+    document.getElementById("card-show").hidden = true;
+    document.getElementById("card-next").hidden = false;
+  });
+  document.getElementById("card-next").addEventListener("click", () => {
+    store.cards.done.push(item.key);
+    saveStore();
+    renderCards();
+  });
+}
+
 function renderFeed() {
   if (state.category === "translator") {
     renderTranslator();
@@ -479,6 +627,14 @@ function renderFeed() {
   }
   if (state.category === "easy") {
     renderEasy();
+    return;
+  }
+  if (state.category === "video") {
+    renderVideo();
+    return;
+  }
+  if (state.category === "cards") {
+    renderCards();
     return;
   }
   if (!state.articles.length) {
