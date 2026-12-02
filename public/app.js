@@ -16,7 +16,6 @@ const CATS = [
 
 const BOTTOM_NAV = [
   ["articles", "Статьи"],
-  ["video", "Видео"],
   ["cards", "Карточки"],
 ];
 
@@ -842,7 +841,12 @@ function renderDevMode() {
         <h2 class="e-title">${esc(item.title)}</h2>
         <p class="e-text">${esc(item.detail)}</p>
       </article>`).join("")}</div>
+    <button class="more" id="dev-video">Видео (недоделанное)</button>
     <button class="more" id="dev-close">Вернуться</button>`;
+  document.getElementById("dev-video").addEventListener("click", () => {
+    state.category = "video";
+    renderFeed();
+  });
   document.getElementById("dev-close").addEventListener("click", () => { rebuildRank(true); renderFeed(); });
 }
 
