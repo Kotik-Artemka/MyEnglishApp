@@ -862,3 +862,22 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 
 .card-flash { margin: 12px; }
 @media (min-width: 900px) { .card-flash { max-width: 640px; margin: 18px auto; } }
+
+/* multiple-choice word cards */
+
+.card-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.card-choice {
+  text-align: left; border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--text); border-radius: 12px; padding: 11px 13px; font: inherit;
+  font-size: 14px; cursor: pointer; transition: border-color .12s, background .12s;
+}
+.card-choice:hover { border-color: var(--line-2); }
+.card-choice:disabled { cursor: default; }
+.card-choice.correct { border-color: rgba(183, 200, 221, .55); background: var(--accent-soft); }
+.card-choice.wrong { border-color: rgba(220, 120, 120, .55); }
+.card-feedback {
+  margin-top: 12px; padding: 11px 13px; border-radius: 12px;
+  border: 1px solid var(--line); font-size: 14px; line-height: 1.45;
+}
+.card-feedback.ok { border-color: rgba(183, 200, 221, .45); }
+.card-feedback.bad { border-color: rgba(220, 120, 120, .45); }

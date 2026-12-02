@@ -30,7 +30,7 @@ const DEFAULT_STORE = () => ({
   seen: {},
   videoFavs: [],
   videos: [],
-  cards: { date: "", done: [] },
+  cards: { date: "", done: [], answered: 0, stats: {} },
   settings: { hook: true },
 });
 
@@ -46,7 +46,8 @@ function loadStore() {
       seen: raw.seen && typeof raw.seen === "object" ? raw.seen : {},
       videoFavs: Array.isArray(raw.videoFavs) ? raw.videoFavs : [],
       videos: Array.isArray(raw.videos) ? raw.videos : [],
-      cards: raw.cards && typeof raw.cards === "object" ? raw.cards : { date: "", done: [] },
+      cards: raw.cards && typeof raw.cards === "object"
+        ? Object.assign({ date: "", done: [], answered: 0, stats: {} }, raw.cards) : { date: "", done: [], answered: 0, stats: {} },
       settings: Object.assign({ hook: true }, raw.settings || {}),
     };
   } catch (error) {
@@ -581,51 +582,150 @@ function renderVideo() {
 
 const CARDS_PER_DAY = 10;
 
+function todayKey(offsetDays = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+}
+
 function cardPool() {
   return Object.entries(store.words || {}).map(([key, word]) => ({ key, word }))
-    .filter((item) => item.word && item.word.t)
-    .sort((a, b) =>
-      ((b.word.taps || 0) + (b.word.enc || 0) - (b.word.bonus || 0)) -
-      ((a.word.taps || 0) + (a.word.enc || 0) - (a.word.bonus || 0)));
+    .filter((item) => item.word && item.word.t);
+}
+
+function cardStats(key) {
+  if (!store.cards.stats) store.cards.stats = {};
+  if (!store.cards.stats[key]) {
+    store.cards.stats[key] = { strength: 0, streak: 0, lapses: 0, correct: 0, wrong: 0, due: "", last: 0 };
+  }
+  return store.cards.stats[key];
+}
+
+function cardWeight(item, today) {
+  const stats = cardStats(item.key);
+  const due = !stats.due || stats.due <= today;
+  const baseWrong = (stats.wrong || 0) + (stats.lapses || 0);
+  const baseRight = stats.correct || 0;
+  // Wrong answers -> much higher probability (due tomorrow/again);
+  // correct answers -> lower probability. Still keep baseline exposure.
+  const probability = due
+    ? (baseWrong + 1) / (baseWrong + baseRight + 1) + (stats.streak ? 0 : 0.25)
+    : (baseWrong + 1) / (baseWrong + baseRight + 1) * 0.15;
+  const exposure = 1 + Math.min(5, ((item.word.taps || 0) + (item.word.enc || 0)) * 0.15);
+  return Math.max(0.01, probability * exposure);
+}
+
+function buildChoices(item, pool) {
+  const correct = (item.word.t || "").trim();
+  const seen = new Set([correct.toLowerCase()]);
+  const distractors = [];
+  const others = pool.slice().sort(() => Math.random() - 0.5);
+  for (const other of others) {
+    if (other.key === item.key) continue;
+    const candidate = (other.word.t || "").trim();
+    if (!candidate || seen.has(candidate.toLowerCase())) continue;
+    seen.add(candidate.toLowerCase());
+    distractors.push(candidate);
+    if (distractors.length >= 3) break;
+  }
+  const choices = [correct, ...distractors].filter(Boolean);
+  for (let i = choices.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [choices[i], choices[j]] = [choices[j], choices[i]];
+  }
+  return { correct, choices };
+}
+
+function answerCard(item, correct, picked, pool) {
+  const ok = picked.trim().toLowerCase() === correct.trim().toLowerCase();
+  const stats = cardStats(item.key);
+  const today = todayKey();
+  const tomorrow = todayKey(1);
+  stats.last = Date.now();
+  if (ok) {
+    stats.correct = (stats.correct || 0) + 1;
+    stats.streak = (stats.streak || 0) + 1;
+    stats.strength = (stats.strength || 0) + 1;
+    // correct -> lower probability; push out, not necessarily absent tomorrow
+    stats.due = todayKey(1 + Math.min(4, stats.streak));
+  } else {
+    stats.wrong = (stats.wrong || 0) + 1;
+    stats.lapses = (stats.lapses || 0) + 1;
+    stats.streak = 0;
+    stats.strength = Math.max(0, (stats.strength || 0) - 1);
+    // wrong -> higher probability; due tomorrow / again
+    stats.due = tomorrow;
+  }
+  if (!Array.isArray(store.cards.done)) store.cards.done = [];
+  store.cards.done.push(item.key);
+  store.cards.answered = (store.cards.answered || 0) + 1;
+  saveStore();
+  return ok;
 }
 
 function renderCards() {
-  const today = new Date().toISOString().slice(0, 10);
-  if (store.cards.date !== today) { store.cards.date = today; store.cards.done = []; saveStore(); }
-  const pool = cardPool().filter((item) => !(store.cards.done || []).includes(item.key));
-  const todays = pool.slice(0, CARDS_PER_DAY);
-  if (!todays.length) {
+  const today = todayKey();
+  if (!Array.isArray(store.cards.done)) store.cards.done = [];
+  if (store.cards.date !== today) {
+    store.cards.date = today;
+    store.cards.done = [];
+    store.cards.answered = 0;
+    saveStore();
+  }
+  const answeredToday = store.cards.answered || store.cards.done.length || 0;
+  const pool = cardPool();
+  const available = pool.filter((item) => !store.cards.done.includes(item.key));
+  const source = available.length ? available : pool;
+  const todays = source.slice().sort((a, b) => cardWeight(b, today) - cardWeight(a, today));
+  if (answeredToday >= CARDS_PER_DAY || !todays.length) {
     feedEl.innerHTML = `<div class="empty">${icon("book")}
-      <p>Карточек на сегодня нет. Тапай слова в статьях/заголовках, переводи их, добавляй свои в Словарик.</p></div>`;
+      <p>${answeredToday >= CARDS_PER_DAY
+        ? `На сегодня ${CARDS_PER_DAY} карточек сделано. Неправильные слова попадутся чаще завтра.`
+        : `Карточек нет. Тапай слова в статьях/заголовках, переводи их, добавляй свои в Словарик.`}</p></div>`;
     return;
   }
   const item = todays[0];
   const word = item.word;
-  const n = (store.cards.done || []).length + 1;
+  const { correct, choices } = buildChoices(item, pool);
+  const n = answeredToday + 1;
+  const choicesHtml = choices.map((choice, index) =>
+    `<button type="button" class="card-choice" data-answer="${esc(choice)}">${index + 1}. ${esc(choice)}</button>`
+  ).join("");
   feedEl.innerHTML = `
-    <div class="e-note">Карточки слов · ${n}/${Math.min(CARDS_PER_DAY, todays.length + (store.cards.done.length || 0))} · сегодня ${CARDS_PER_DAY}</div>
+    <div class="e-note">Карточки слов · ${n}/${CARDS_PER_DAY} · выбери перевод</div>
     <article class="e-card card-flash">
       <div class="e-meta"><span class="cat tech">${esc(word.cat || "слово")}</span><span>${esc(word.pos || "")}</span></div>
       <div class="sh-word" style="margin:14px 0">${esc(word.w)}</div>
-      <div id="card-answer" hidden>
-        <div class="sh-tr">${esc(word.t || "")}</div>
-        ${(word.alts || []).length ? `<div class="sh-alts">${word.alts.slice(0, 6).map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
-        ${word.sent ? `<div class="sh-sentence"><div class="sh-sent-en">${esc(word.sent)}</div></div>` : ""}
-      </div>
-      <div class="sh-actions">
-        <button class="v-btn" id="card-show">Показать ответ</button>
+      ${word.sent ? `<div class="e-meta">в контексте</div><div class="sh-sent-en" style="margin-bottom:10px">${esc(word.sent)}</div>` : ""}
+      <div class="card-choices">${choicesHtml}</div>
+      <div class="card-feedback" id="card-feedback" hidden></div>
+      <div class="sh-actions" id="card-actions">
         <button class="v-btn" id="card-next" hidden>Дальше</button>
       </div>
     </article>`;
-  document.getElementById("card-show").addEventListener("click", () => {
-    document.getElementById("card-answer").hidden = false;
-    document.getElementById("card-show").hidden = true;
-    document.getElementById("card-next").hidden = false;
-  });
-  document.getElementById("card-next").addEventListener("click", () => {
-    store.cards.done.push(item.key);
-    saveStore();
-    renderCards();
+
+  const buttons = Array.from(feedEl.querySelectorAll(".card-choice"));
+  buttons.forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.disabled) return;
+      const picked = button.dataset.answer || "";
+      const ok = answerCard(item, correct, picked, pool);
+      buttons.forEach((b) => {
+        b.disabled = true;
+        if ((b.dataset.answer || "").trim().toLowerCase() === correct.trim().toLowerCase()) b.classList.add("correct");
+        if (b === button && !ok) b.classList.add("wrong");
+      });
+      const feedback = document.getElementById("card-feedback");
+      feedback.hidden = false;
+      feedback.className = "card-feedback " + (ok ? "ok" : "bad");
+      feedback.innerHTML = ok
+        ? `<b>Правильно.</b> ${esc(correct)}`
+        : `<b>Неправильно.</b> Правильный ответ: <b>${esc(correct)}</b>${(word.alts || []).length
+            ? `<div class="sh-alts">${word.alts.slice(0, 5).map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}`;
+      const next = document.getElementById("card-next");
+      next.hidden = false;
+      next.addEventListener("click", () => renderCards(), { once: true });
+    });
   });
 }
 
