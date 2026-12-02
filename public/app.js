@@ -12,6 +12,10 @@ const CATS = [
   ["humor", "Юмор"],
   ["translator", "Переводчик"],
   ["easy", "Лёгкое"],
+];
+
+const BOTTOM_NAV = [
+  ["articles", "Статьи"],
   ["video", "Видео"],
   ["cards", "Карточки"],
 ];
@@ -67,6 +71,7 @@ const state = {
   ranked: [],
   updated: 0,
   category: "all",
+  articleCategory: "all",
   shown: 18,
   loading: false,
   openId: null,
@@ -312,7 +317,9 @@ function rebuildRank(resetShown) {
 /* ------------------------------------------------------------------ feed */
 
 function switchCategory(key) {
+  if (key === "articles") key = state.articleCategory || "all";
   if (state.category === key) return;
+  if (key !== "video" && key !== "cards") state.articleCategory = key;
   state.category = key;
   renderTabs();
   rebuildRank(true);
@@ -329,9 +336,11 @@ function renderBottomNav() {
     nav.setAttribute("aria-label", "Главное меню");
     document.body.appendChild(nav);
   }
-  nav.innerHTML = CATS.map(([key, label]) => `
-    <button type="button" data-cat="${esc(key)}" aria-pressed="${key === state.category}"
-      aria-label="${esc(label)}" title="${esc(label)}">${label}</button>`).join("");
+  const section = state.category === "video" ? "video"
+    : state.category === "cards" ? "cards" : "articles";
+  nav.innerHTML = BOTTOM_NAV.map(([key, label]) => `
+    <button type="button" data-cat="${esc(key)}" aria-pressed="${key === section}"
+      aria-label="${esc(label)}" title="${esc(label)}">${esc(label)}</button>`).join("");
   nav.querySelectorAll("button[data-cat]").forEach((button) => {
     button.addEventListener("click", () => switchCategory(button.dataset.cat));
   });
