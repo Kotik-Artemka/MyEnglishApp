@@ -5,6 +5,9 @@ Fetches RSS/Atom feeds, keeps a small cache, serves a PWA and extracts
 article text on demand. No external services, no API keys.
 """
 import concurrent.futures
+import shutil
+import subprocess
+import tempfile
 import difflib
 import hashlib
 import html as html_lib
@@ -901,6 +904,272 @@ def hook_map(ids):
     return result
 
 
+
+
+# ---------------------------------------------------------------- video
+
+VIDEO_TOPICS = {
+    "all": "technology hardware PC 3D printing DIY games automotive science English",
+    "tech": "technology hardware PC build computer repair English",
+    "games": "games PC game reviews gameplay English",
+    "3d": "3D printing DIY maker repair CAD English",
+    "auto": "cars automotive motorsport repair English",
+    "science": "science space explained English",
+    "humor": "funny English technology videos",
+}
+
+
+def _video_id(url):
+    value = (url or "").strip()
+    match = re.search(r"(?:v=|youtu\.be/|embed/|shorts/)([A-Za-z0-9_-]{11})", value)
+    if match:
+        return match.group(1)
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{11}", value) else ""
+
+
+def _video_item(video_id, title, source, url, thumbnail="", description="",
+                published="", language="en", channel_id="", channel="", provider=""):
+    return {
+        "id": video_id,
+        "videoId": video_id,
+        "title": title or "YouTube video",
+        "source": source or channel or "YouTube",
+        "channel": channel or source or "YouTube",
+        "channelId": channel_id,
+        "url": url or ("https://www.youtube.com/watch?v=" + video_id if video_id else ""),
+        "embedUrl": "https://www.youtube-nocookie.com/embed/" + video_id if video_id else "",
+        "thumbnail": thumbnail or ("https://i.ytimg.com/vi/" + video_id + "/hqdefault.jpg" if video_id else ""),
+        "description": _strip_html(description or "")[:1800],
+        "published": published or "",
+        "language": (language or "en").lower()[:5],
+        "provider": provider or "youtube",
+    }
+
+
+def _video_english(item):
+    lang = (item.get("language") or "en").lower()
+    return lang.startswith("en") or lang in ("", "und")
+
+
+def _video_query(topic):
+    key = (topic or "all").lower()
+    return VIDEO_TOPICS.get(key, VIDEO_TOPICS["all"]) + " English"
+
+
+def youtube_api_search(topic, favorites, api_key):
+    if not api_key:
+        return []
+    params = {
+        "part": "snippet", "type": "video", "maxResults": "18",
+        "q": _video_query(topic), "relevanceLanguage": "en", "regionCode": "US",
+        "safeSearch": "none", "videoEmbeddable": "true", "videoSyndicated": "true",
+        "key": api_key,
+    }
+    url = "https://www.googleapis.com/youtube/v3/search?" + urllib.parse.urlencode(params)
+    request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=18) as response:
+        data = json.loads(response.read().decode("utf-8", "replace"))
+    ids = []
+    meta = {}
+    for entry in data.get("items", []):
+        video_id = (entry.get("id") or {}).get("videoId") or ""
+        snippet = entry.get("snippet") or {}
+        if not video_id:
+            continue
+        ids.append(video_id)
+        meta[video_id] = snippet
+    thumbs = {}
+    if ids:
+        vurl = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode({
+            "part": "contentDetails,statistics,snippet", "id": ",".join(ids[:50]), "key": api_key,
+        })
+        try:
+            vrequest = urllib.request.Request(vurl, headers={"User-Agent": UA, "Accept": "application/json"})
+            with urllib.request.urlopen(vrequest, timeout=18) as response:
+                vdata = json.loads(response.read().decode("utf-8", "replace"))
+            for entry in vdata.get("items", []):
+                thumbs[entry.get("id")] = entry
+        except Exception:
+            pass
+    results = []
+    for video_id in ids:
+        snippet = dict(meta.get(video_id) or {})
+        extra = thumbs.get(video_id) or {}
+        merged = {**snippet, **(extra.get("snippet") or {})}
+        lang = merged.get("defaultAudioLanguage") or merged.get("defaultLanguage") or "en"
+        if lang and not lang.lower().startswith("en"):
+            continue
+        channel_id = merged.get("channelId", "")
+        channel = merged.get("channelTitle", "YouTube")
+        item = _video_item(
+            video_id, merged.get("title", ""), channel,
+            "https://www.youtube.com/watch?v=" + video_id,
+            ((merged.get("thumbnails") or {}).get("high") or {}).get("url")
+            or ((merged.get("thumbnails") or {}).get("medium") or {}).get("url", ""),
+            merged.get("description", ""), merged.get("publishedAt", ""),
+            lang, channel_id, channel, "youtube-api")
+        item["stats"] = extra.get("statistics") or {}
+        item["contentDetails"] = extra.get("contentDetails") or {}
+        results.append(item)
+    fav_set = {str(x).lower() for x in (favorites or [])}
+    results.sort(key=lambda x: (
+        0 if (x["channelId"].lower() in fav_set or x["channel"].lower() in fav_set) else 1,
+        x.get("published", "")))
+    return results
+
+
+def youtube_rss_search(channels):
+    results = []
+    for channel in channels or []:
+        if not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel or ""):
+            continue
+        url = "https://www.youtube.com/feeds/videos.xml?channel_id=" + urllib.parse.quote(channel)
+        try:
+            raw, _ = fetch_bytes(url, timeout=12)
+            items = parse_feed("YouTube", "video", raw)
+        except Exception:
+            continue
+        for item in items[:10]:
+            video_id = _video_id(item.get("link", ""))
+            if not video_id:
+                continue
+            results.append(_video_item(
+                video_id, item.get("title", ""), item.get("source", "YouTube"),
+                item.get("link", ""), item.get("image", ""), item.get("summary", ""),
+                item.get("published", ""), "en", channel, "YouTube", "youtube-rss"))
+    return results
+
+
+def piped_search(topic):
+    bases = ("https://pipedapi.kavin.rocks", "https://piped.adminforge.de", "https://pipedapi.leptons.xyz")
+    query = _video_query(topic)
+    for base in bases:
+        try:
+            url = base + "/search?" + urllib.parse.urlencode({"q": query, "filter": "videos"})
+            request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+            with urllib.request.urlopen(request, timeout=12) as response:
+                data = json.loads(response.read().decode("utf-8", "replace"))
+            items = data if isinstance(data, list) else data.get("items", [])
+            results = []
+            for entry in items[:18]:
+                url2 = entry.get("url", "")
+                video_id = _video_id(url2)
+                if not video_id:
+                    continue
+                lang = (entry.get("language") or entry.get("lang") or "en")
+                results.append(_video_item(
+                    video_id, entry.get("title", ""), entry.get("uploaderName", "YouTube"),
+                    "https://www.youtube.com/watch?v=" + video_id, entry.get("thumbnail", ""),
+                    entry.get("shortDescription", "") or entry.get("description", ""),
+                    "", lang, entry.get("uploaderUrl", ""), entry.get("uploaderName", "YouTube"), "piped"))
+            if results:
+                return results
+        except Exception:
+            continue
+    return []
+
+
+def video_feed(topic, favorites):
+    favorites = [str(x).strip() for x in (favorites or []) if str(x).strip()]
+    api_key = os.environ.get("YOUTUBE_API_KEY", "").strip()
+    errors = []
+    results = []
+    try:
+        results = youtube_api_search(topic, favorites, api_key)
+    except Exception as exc:
+        errors.append("youtube-api:%s" % type(exc).__name__)
+    if not results:
+        rss = youtube_rss_search(favorites + [
+            "UC6107grRI4m0o2-emgoDnAA", "UCX6b17PVsYBQ0ip5gyeme-Q",
+            "UCsXVk37bltHxD1rDPwtNM8Q", "UCBa659QWEk1AI4Tg--8yHjA",
+            "UCXuqSBlHAE6Xw-yeJA0Tunw"])
+        if topic != "all":
+            results.extend(rss)
+        else:
+            results.extend(rss)
+    if not results:
+        results = piped_search(topic)
+    results = [x for x in results if _video_english(x)]
+    if topic != "all":
+        tag = topic.lower()
+        results.sort(key=lambda x: 0 if tag in (x.get("title", "") + " " + x.get("description", "")).lower() else 1)
+    fav_set = {x.lower() for x in favorites}
+    results.sort(key=lambda x: 0 if (x.get("channelId", "").lower() in fav_set or x.get("channel", "").lower() in fav_set) else 1)
+    seen, unique = set(), []
+    for item in results:
+        if item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        unique.append(item)
+    provider = unique[0]["provider"] if unique else ("youtube-api" if api_key else "none")
+    return {"ok": bool(unique), "topic": topic, "videos": unique[:24], "provider": provider,
+            "errors": errors, "needsKey": not bool(api_key),
+            "hint": "YouTube Data API key via openchamber_secret (YOUTUBE_API_KEY) or working YouTube access; no ad blocking inside YouTube embed."}
+
+
+def _strip_tags(text):
+    return re.sub(r"<[^>]+>", "", html_lib.unescape(text or "")).strip()
+
+
+def parse_subtitles(raw, ext="vtt"):
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+    if "WEBVTT" in text[:200] or ext == "vtt":
+        text = re.sub(r"(?m)^WEBVTT.*$", "", text)
+    lines = []
+    for block in re.split(r"\n\s*\n", text.replace("\r", "")):
+        if "-->" not in block:
+            continue
+        parts = block.strip().splitlines()
+        timing = next((p for p in parts if "-->" in p), "")
+        payload = " ".join(p for p in parts if p and p != timing and not p.isdigit())
+        payload = re.sub(r"<[^>]+>", "", payload)
+        payload = re.sub(r"&[a-zA-Z]+;", " ", payload)
+        payload = re.sub(r"\s+", " ", payload).strip()
+        if not payload:
+            continue
+        start = timing.split("-->")[0].strip() if "-->" in timing else ""
+        lines.append({"start": start, "text": payload})
+    full = " ".join(x["text"] for x in lines)
+    full = re.sub(r"\s+", " ", full).strip()
+    return {"ok": bool(lines), "segments": lines[:1000], "full": full[:20000], "provider": "subtitles"}
+
+
+def subtitles_for_video(video_id):
+    video_id = _video_id(video_id)
+    if not video_id:
+        return {"ok": False, "segments": [], "full": "", "error": "no video id"}
+    # Best effort. Real robust parsing needs yt-dlp on PATH + YouTube access.
+    yt_dlp = shutil.which("yt-dlp")
+    if yt_dlp:
+        try:
+            with tempfile.TemporaryDirectory(prefix="brief-subs-") as tmp:
+                out = os.path.join(tmp, "%(id)s.%(ext)s")
+                subprocess.run([
+                    yt_dlp, "--no-update", "--skip-download", "--no-playlist",
+                    "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en",
+                    "--sub-format", "vtt", "-o", out,
+                    "https://www.youtube.com/watch?v=" + video_id],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45, check=False)
+                for name in sorted(os.listdir(tmp)):
+                    if name.endswith(".vtt"):
+                        with open(os.path.join(tmp, name), "rb") as handle:
+                            parsed = parse_subtitles(handle.read(), "vtt")
+                        parsed["provider"] = "yt-dlp"
+                        return parsed
+        except Exception:
+            pass
+    for url in ("https://www.youtube.com/api/timedtext?v=" + urllib.parse.quote(video_id) + "&lang=en&fmt=vtt",
+                "https://www.youtube.com/api/timedtext?v=" + urllib.parse.quote(video_id) + "&lang=en"):
+        try:
+            raw, _ = fetch_bytes(url, timeout=12)
+            if raw.strip():
+                return parse_subtitles(raw, "vtt")
+        except Exception:
+            pass
+    return {"ok": False, "segments": [], "full": "", "error": "no subtitles; need yt-dlp + YouTube access",
+            "provider": "none"}
+
+
 # ---------------------------------------------------------------- http
 
 CONTENT_TYPES = {
@@ -974,6 +1243,14 @@ class Handler(BaseHTTPRequestHandler):
                      [result.get("translation", "")] + (result.get("alts") or [])
                      if value]))
             self.send_json(result)
+        elif path == "/api/videos":
+            topic = query.get("topic", ["all"])[0].lower()
+            if topic not in VIDEO_TOPICS:
+                topic = "all"
+            favs = [x for x in query.get("fav", [""])[0].split(",") if x]
+            self.send_json(video_feed(topic, favs))
+        elif path == "/api/subtitles":
+            self.send_json(subtitles_for_video(query.get("id", [""])[0]))
         elif path == "/api/hooks":
             ids = [item for item in query.get("ids", [""])[0].split(",") if item][:30]
             self.send_json({"hooks": hook_map(ids)})

@@ -881,3 +881,22 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 .card-feedback.ok { border-color: rgba(183, 200, 221, .45); }
 .card-feedback.bad { border-color: rgba(220, 120, 120, .45); }
+
+/* card progress */
+
+.card-progress { margin: 12px; }
+.card-progress-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 6px;
+}
+.card-progress-track { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.card-progress-track i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .2s; }
+.card-progress-label { margin-top: 6px; font-size: 12px; color: var(--dim); }
+
+/* video subtitles */
+
+.v-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.v-subs { margin-top: 12px; }
+.sub-line { font-size: 14px; line-height: 1.5; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.sub-time { color: var(--dim); font-size: 11px; margin-right: 6px; }
+.sub-full { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.55; }

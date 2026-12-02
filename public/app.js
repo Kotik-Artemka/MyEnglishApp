@@ -30,7 +30,7 @@ const DEFAULT_STORE = () => ({
   seen: {},
   videoFavs: [],
   videos: [],
-  cards: { date: "", done: [], answered: 0, stats: {} },
+  cards: { date: "", done: [], answered: 0, stats: {}, correctToday: 0, wrongToday: 0 },
   settings: { hook: true },
 });
 
@@ -47,7 +47,8 @@ function loadStore() {
       videoFavs: Array.isArray(raw.videoFavs) ? raw.videoFavs : [],
       videos: Array.isArray(raw.videos) ? raw.videos : [],
       cards: raw.cards && typeof raw.cards === "object"
-        ? Object.assign({ date: "", done: [], answered: 0, stats: {} }, raw.cards) : { date: "", done: [], answered: 0, stats: {} },
+        ? Object.assign({ date: "", done: [], answered: 0, stats: {}, correctToday: 0, wrongToday: 0 }, raw.cards)
+        : { date: "", done: [], answered: 0, stats: {}, correctToday: 0, wrongToday: 0 },
       settings: Object.assign({ hook: true }, raw.settings || {}),
     };
   } catch (error) {
@@ -542,54 +543,108 @@ function channelRef(raw) {
   return (urlMatch ? urlMatch[1] : value).replace(/^@/, "").trim();
 }
 
+const VIDEO_TOPICS = [
+  ["all", "Все"], ["tech", "Железо"], ["games", "Игры"], ["3d", "3D и DIY"],
+  ["auto", "Авто"], ["science", "Наука"], ["humor", "Юмор"],
+];
+
+function videoContext(video) {
+  return [video.title || "", video.description || "", video.source || "", video.channel || ""]
+    .filter(Boolean).join(" ").slice(0, 900);
+}
+
 function renderVideo() {
-  const videos = store.videos.slice().reverse();
+  state.sentences = [];
+  const topic = state.videoTopic || "all";
   const favs = store.videoFavs.slice();
   const favHtml = favs.length
     ? `<div class="v-tags e-meta" style="margin:8px 0">${favs.map((c) => `<i>${esc(c)}</i>`).join("")}</div>` : "";
-  const list = videos.map((video) => {
-    const id = video.id || youtubeId(video.url);
-    const embed = id
-      ? `<div class="v-embed"><iframe src="https://www.youtube-nocookie.com/embed/${esc(id)}"
-           title="${esc(video.title || "YouTube")}" loading="lazy" allowfullscreen
-           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe></div>`
-      : `<a class="a-orig" href="${esc(video.url)}" target="_blank" rel="noopener">${esc(video.url)}</a>`;
-    return `<article class="e-card v-card" data-id="${esc(video.id || "")}">
-      <div class="e-meta"><span class="cat science">Видео</span><span>YouTube</span></div>
-      <h2 class="e-title">${esc(video.title || video.url)}</h2>${embed}</article>`;
-  }).join("");
+  const tabs = VIDEO_TOPICS.map(([key, label]) =>
+    `<button type="button" class="v-tab" data-vt="${esc(key)}" aria-pressed="${key === topic}">${esc(label)}</button>`).join("");
   feedEl.innerHTML = `
-    <div class="e-note">Отдельное пространство <b>Видео</b>. Отдельно от статей. Добавляй YouTube-ссылки и избранные каналы.
-      Избранные каналы сохраняются на телефоне и должны показываться чаще; парсинг YouTube-RSS/субтитры требуют доступа к YouTube + <code>yt-dlp</code>.</div>
+    <div class="e-note">Отдельное пространство <b>Видео</b>. YouTube-рекомендации, <b>только англоязычные</b>, по темам.
+      Автоподбор через YouTube Data API / RSS / Piped, без ручного добавления видео; свои рекламные блоки не добавляем.
+      Субтитры EN + тап по слову + перевод предложения; избранные каналы выше.</div>
     <div class="v-add" style="margin:12px">
       <div class="v-add-row">
-        <input id="v-url" class="v-input" placeholder="YouTube ссылка / video id…" autocomplete="off">
-        <button class="v-btn" id="v-add">Добавить</button>
-      </div>
-      <div class="v-add-row">
-        <input id="v-ch" class="v-input" placeholder="канал: UC… / @handle / ссылка…" autocomplete="off">
+        <input id="v-ch" class="v-input" placeholder="канал в избранное: UC… / @handle / ссылка…" autocomplete="off">
         <button class="v-btn" id="v-fav">В избранное</button>
       </div>
     </div>
     ${favHtml}
-    <div class="e-list">${list || `<div class="empty">${icon("inbox")}<p>Пока нет видео. Добавь YouTube-ссылку.</p></div>`}</div>`;
-  const addVideo = () => {
-    const url = document.getElementById("v-url").value.trim();
-    if (!url) return;
-    const id = youtubeId(url);
-    store.videos.push({ id, url, title: id ? "YouTube " + id : url, ts: Date.now() });
-    saveStore();
-    renderVideo();
-  };
-  const addFav = () => {
+    <div class="v-tabs" style="margin:8px 12px">${tabs}</div>
+    <div id="v-list" class="e-list"><div class="empty">${icon("inbox")}<p>Ищу англоязычные видео…</p></div></div>`;
+
+  feedEl.querySelectorAll("[data-vt]").forEach((button) => {
+    button.addEventListener("click", () => { state.videoTopic = button.dataset.vt; renderVideo(); });
+  });
+  document.getElementById("v-fav").addEventListener("click", () => {
     const ref = channelRef(document.getElementById("v-ch").value);
     if (!ref) return;
     if (!store.videoFavs.includes(ref)) store.videoFavs.push(ref);
     saveStore();
     renderVideo();
-  };
-  document.getElementById("v-add").addEventListener("click", addVideo);
-  document.getElementById("v-fav").addEventListener("click", addFav);
+  });
+
+  const listEl = document.getElementById("v-list");
+  const fav = store.videoFavs.map(encodeURIComponent).join(",");
+  fetch("/api/videos?topic=" + encodeURIComponent(topic) + "&fav=" + fav)
+    .then((r) => r.json())
+    .then((data) => {
+      const videos = data.videos || [];
+      if (!videos.length) {
+        listEl.innerHTML = `<div class="empty">${icon("inbox")}<p>Нет англоязычных видео.
+          ${data.needsKey ? "Нужен YouTube Data API key (`YOUTUBE_API_KEY` через secret-card) или доступ к YouTube/`yt-dlp`." : ""}</p></div>`;
+        return;
+      }
+      listEl.innerHTML = videos.map(videoCardHtml).join("");
+      listEl.querySelectorAll("[data-subs]").forEach((button) => {
+        button.addEventListener("click", () => renderVideoSubtitles(button.dataset.subs));
+      });
+    })
+    .catch(() => {
+      listEl.innerHTML = `<div class="empty">${icon("inbox")}<p>Не получилось получить YouTube-видео.</p></div>`;
+    });
+}
+
+function videoCardHtml(video) {
+  const id = video.id || video.videoId || youtubeId(video.url);
+  const embed = id
+    ? `<div class="v-embed"><iframe src="${esc(video.embedUrl || ("https://www.youtube-nocookie.com/embed/" + id))}"
+         title="${esc(video.title || "YouTube")}" loading="lazy" allowfullscreen
+         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe></div>`
+    : `<a class="a-orig" href="${esc(video.url)}" target="_blank" rel="noopener">${esc(video.url)}</a>`;
+  const context = videoContext(video);
+  return `<article class="e-card v-card" data-id="${esc(id || "")}">
+    <div class="e-meta"><span class="cat science">EN</span><span>${esc(video.source || video.channel || "YouTube")}</span></div>
+    <h2 class="e-title">${esc(video.title || "YouTube video")}</h2>
+    ${embed}
+    <div class="v-actions"><button class="v-btn" data-subs="${esc(id || "")}">Субтитры + перевод</button>
+      <a class="v-btn" href="${esc(video.url)}" target="_blank" rel="noopener">Открыть</a></div>
+    <div class="e-meta" style="margin-top:8px">контекст под видео · английский + тап по слову</div>
+    <p class="e-text">${context ? textHtml(context) : ""}</p>
+    <div class="v-subs" id="subs-${esc(id || "")}"></div>
+  </article>`;
+}
+
+function renderVideoSubtitles(videoId) {
+  const id = youtubeId(videoId);
+  const box = document.getElementById("subs-" + id);
+  if (!id || !box) return;
+  box.innerHTML = `<div class="e-note">Ищу английские субтитры…</div>`;
+  fetch("/api/subtitles?id=" + encodeURIComponent(id))
+    .then((r) => r.json())
+    .then((data) => {
+      const segments = data.segments || [];
+      const full = data.full || segments.map((s) => s.text).join(" ");
+      const segHtml = segments.slice(0, 400).map((seg) =>
+        `<div class="sub-line"><span class="sub-time">${esc(seg.start || "")}</span> ${textHtml(seg.text)}</div>`).join("");
+      box.innerHTML = `
+        <div class="e-note">Субтитры EN ${data.ok ? "· " + esc(data.provider || "") : "· нет данных"}</div>
+        ${full ? `<div class="sub-full">${textHtml(full)}</div>` : ""}
+        ${segHtml || `<div class="e-note">${esc(data.error || "Нет субтитров. Нужен yt-dlp + доступ к YouTube.")}</div>`}`;
+    })
+    .catch(() => { box.innerHTML = `<div class="e-note">Не получилось загрузить субтитры.</div>`; });
 }
 
 /* ------------------------------------------------------------------ cards */
@@ -673,6 +728,8 @@ function answerCard(item, correct, picked, pool) {
   if (!Array.isArray(store.cards.done)) store.cards.done = [];
   store.cards.done.push(item.key);
   store.cards.answered = (store.cards.answered || 0) + 1;
+  if (ok) store.cards.correctToday = (store.cards.correctToday || 0) + 1;
+  else store.cards.wrongToday = (store.cards.wrongToday || 0) + 1;
   saveStore();
   return ok;
 }
@@ -684,6 +741,8 @@ function renderCards() {
     store.cards.date = today;
     store.cards.done = [];
     store.cards.answered = 0;
+    store.cards.correctToday = 0;
+    store.cards.wrongToday = 0;
     saveStore();
   }
   const answeredToday = store.cards.answered || store.cards.done.length || 0;
@@ -706,7 +765,15 @@ function renderCards() {
     `<button type="button" class="card-choice" data-answer="${esc(choice)}">${index + 1}. ${esc(choice)}</button>`
   ).join("");
   feedEl.innerHTML = `
-    <div class="e-note">Карточки слов · ${n}/${CARDS_PER_DAY} · выбери перевод</div>
+    <div class="card-progress">
+      <div class="card-progress-top">
+        <span>${n}/${CARDS_PER_DAY}</span>
+        <span>верно ${store.cards.correctToday || 0} · ошибки ${store.cards.wrongToday || 0}</span>
+        <span>${Math.round((answeredToday / CARDS_PER_DAY) * 100)}%</span>
+      </div>
+      <div class="card-progress-track"><i style="width:${Math.min(100, Math.round((answeredToday / CARDS_PER_DAY) * 100))}%"></i></div>
+      <div class="card-progress-label">Карточки слов · выбери перевод</div>
+    </div>
     <article class="e-card card-flash">
       <div class="e-meta"><span class="cat tech">${esc(word.cat || "слово")}</span><span>${esc(word.pos || "")}</span></div>
       <div class="sh-word" style="margin:14px 0">${esc(word.w)}</div>
