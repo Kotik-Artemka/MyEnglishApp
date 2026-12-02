@@ -11,6 +11,7 @@ const CATS = [
   ["science", "Наука"],
   ["humor", "Юмор"],
   ["translator", "Переводчик"],
+  ["easy", "Лёгкое"],
 ];
 
 const LEVEL_UP = [3, 7, 12, 20, 32];   // score needed for L2..L6
@@ -399,9 +400,85 @@ function bindCards() {
   });
 }
 
+/* ------------------------------------------------------------------ easy reading */
+
+const EASY_READS = [
+  { category: "tech", title: "What is Wi-Fi?", text:
+    "Wi-Fi is a radio link. A router sends data to your phone, and your phone sends data back. You do not need a cable. The name does not mean wireless fidelity to a network you can touch. Small facts go over the air. Speed can change with distance, walls, and other networks." },
+  { category: "tech", title: "Inside a small computer", text:
+    "A tiny computer has a chip, memory, storage, and pins. The chip does simple steps very fast. Memory holds data for now. Storage keeps data when power is off. Pins connect sensors and lights. A lot of useful things are just a small computer with good software." },
+  { category: "tech", title: "Old hardware can still work", text:
+    "An old laptop can read files, write documents, and play video. It may be slower. It may have a small screen. It may need a new battery. But old hardware is often good for one clear job. A used tool does not have to be perfect to be useful." },
+  { category: "3d", title: "How a 3D printer works", text:
+    "A small 3D printer adds plastic layer by layer. The model is sliced into thin layers. A hot nozzle moves and melts a thin thread called filament. One layer cools, then the next is added. A flat part can take minutes. A tall part can take hours." },
+  { category: "3d", title: "A simple repair idea", text:
+    "Before you buy a new part, check the old one. A screw can be loose. A cable can be pulled. A corner can be broken. A small printed piece can fit again. Fixing one part is often cheaper than replacing the whole thing." },
+  { category: "3d", title: "FDM and resin are different", text:
+    "FDM printers melt plastic thread. They are simple and safe for many projects. Resin printers harden liquid with light. They can print fine detail, but you need care, cleaning, and safety. The best printer is the one that fits your work." },
+  { category: "games", title: "What is a frame rate?", text:
+    "A game draws many pictures every second. Frame rate is how many pictures you see. A higher number can feel smoother. If the number changes a lot, the game can feel rough. Graphics, input, and code all matter." },
+  { category: "games", title: "A game loop", text:
+    "Many games run a simple loop. Read input. Update the world. Draw the screen. Repeat. A button changes a value. The world moves. The picture is drawn again. Small rules can create a big game." },
+  { category: "auto", title: "What a brake pad does", text:
+    "A brake pad presses against a metal disc to slow a wheel. Friction turns motion into heat. Brakes must be checked. Worn pads can make a car stop worse. Braking well is part of driving safely." },
+  { category: "auto", title: "A tire is not just rubber", text:
+    "A tire holds air, carries weight, and touches the road. The sidewall flexes. The tread touches the ground. Tire pressure changes grip and wear. A damaged tire is dangerous. Check it when it is cold." },
+  { category: "science", title: "Why the sky is blue", text:
+    "Sunlight has many colors. Air scatters short blue light more than red light. You see scattered blue light from all directions. Near sunset, light travels through more air, and red can look stronger. It is a small effect with a clear result." },
+  { category: "science", title: "What a microcontroller is", text:
+    "A microcontroller is a small computer on one chip. It can read a sensor, make a decision, and turn something on. It has memory and simple instructions. It is not a full phone. It is enough for a focused job." },
+  { category: "science", title: "Water is made of atoms", text:
+    "Water is made of tiny parts. Two hydrogen atoms join one oxygen atom. The small structure helps water be liquid at common temperatures. It can be ice, liquid water, or steam. Big effects start with a tiny structure." },
+  { category: "humor", title: "A quiet robot", text:
+    "A robot can be useful and boring. It can sort parts. It can count things. It can wait. It can do one job again and again. The funny part is that a machine can be useful without being noisy." },
+];
+
+function favoriteCats() {
+  return Object.entries(store.cats || {})
+    .filter(([, score]) => score > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([key]) => key);
+}
+
+function easyEntries() {
+  const favs = favoriteCats();
+  const favSet = new Set(favs);
+  const order = favs.length
+    ? [...favs, ...EASY_READS.map((x) => x.category).filter((c) => !favSet.has(c))]
+    : [];
+  const rank = (item) => {
+    const idx = order.indexOf(item.category);
+    return idx === -1 ? 999 : idx;
+  };
+  return EASY_READS.slice().sort((a, b) =>
+    (rank(a) - rank(b)) || ((store.cats[b.category] || 0) - (store.cats[a.category] || 0))
+      || a.title.localeCompare(b.title));
+}
+
+function renderEasy() {
+  state.sentences = [];
+  const items = easyEntries();
+  const catName = (c) => CAT_TAG[c] || c;
+  const favs = favoriteCats().map(catName).slice(0, 3);
+  const note = favs.length
+    ? `<div class="e-note">Сначала твои темы: ${esc(favs.join(", "))}. Простой английский, тап по любому слову.</div>`
+    : `<div class="e-note">Отдельный раздел лёгкого чтения. Не статьи, просто короткое интересное. Тап по любому слову.</div>`;
+  const html = items.map((item) => `
+    <article class="e-card" data-cat="${esc(item.category)}">
+      <div class="e-meta"><span class="cat ${esc(item.category)}">${esc(catName(item.category))}</span><span>лёгкое</span></div>
+      <h2 class="e-title">${textHtml(item.title)}</h2>
+      <p class="e-text">${textHtml(item.text)}</p>
+    </article>`).join("");
+  feedEl.innerHTML = note + `<div class="e-list">${html}</div>`;
+}
+
 function renderFeed() {
   if (state.category === "translator") {
     renderTranslator();
+    return;
+  }
+  if (state.category === "easy") {
+    renderEasy();
     return;
   }
   if (!state.articles.length) {
@@ -1209,6 +1286,11 @@ document.addEventListener("click", (event) => {
   if (wordEl && feedEl.contains(wordEl)) {
     event.preventDefault();
     event.stopPropagation();
+    const sentenceEl = wordEl.closest(".s");
+    if (sentenceEl && state.sentences[Number(sentenceEl.dataset.s)]) {
+      openSheet(wordEl.dataset.w || wordEl.textContent, Number(sentenceEl.dataset.s), true);
+      return;
+    }
     const card = wordEl.closest(".card");
     const article = card && state.articles.find((a) => a.id === card.dataset.id);
     const titleEl = wordEl.closest("h2");
