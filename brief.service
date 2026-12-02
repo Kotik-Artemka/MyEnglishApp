@@ -1,0 +1,19 @@
+[Unit]
+Description=BRIEF personal news feed
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lito
+Group=lito
+WorkingDirectory=/home/lito/brief
+ExecStart=/usr/bin/python3 /home/lito/brief/app.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
