@@ -900,3 +900,15 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 .sub-line { font-size: 14px; line-height: 1.5; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .sub-time { color: var(--dim); font-size: 11px; margin-right: 6px; }
 .sub-full { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.55; }
+
+/* dev mode */
+
+.brand { cursor: pointer; user-select: none; }
+.dev-note { border-color: rgba(183, 200, 221, .25); }
+.dev-card[data-state="blocked"] { border-color: rgba(220, 120, 120, .35); }
+.dev-card[data-state="todo"] { border-color: rgba(183, 200, 221, .30); }
+.dev-state {
+  font-style: normal; font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
+  border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; color: var(--dim);
+}
+.dev-card[data-state="blocked"] .dev-state { color: rgba(220, 120, 120, .9); }

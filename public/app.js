@@ -810,6 +810,42 @@ function renderCards() {
   });
 }
 
+/* ------------------------------------------------------------------ dev mode */
+
+const DEV_TODO = [
+  { title: "YouTube-видео: автоподбор", state: "blocked",
+    detail: "`/api/videos` есть, но `ok=false`; нужен рабочий `servlito → YouTube`, `yt-dlp`, `YOUTUBE_API_KEY` или proxy; `xray-vpn` `http_code=000`, `Piped` `502`, `Sota` `kittend` без `key`/proxy." },
+  { title: "YouTube-субтитры + перевод", state: "blocked",
+    detail: "`/api/subtitles` есть; `.vtt` EN + `textHtml` + `/api/translate`, но нет реальных субтитров. Нужен `yt-dlp --write-subs --write-auto-subs`, `ffmpeg` опц., `captions.download` OAuth; `yt-dlp` установлен, YouTube не доступен." },
+  { title: "Избранные каналы", state: "todo",
+    detail: "`store.videoFavs` + `UC…`, `@handle`, ссылки; избранные выше; но без рабочего YouTube listing `@handle` не резолвится, `UC…`-RSS не проходит." },
+  { title: "Видео recommendations English-only", state: "todo",
+    detail: "`relevanceLanguage=en`, `defaultAudioLanguage`, `_video_english`; no-ads свои блоки не добавляем; YouTube-nocookie не гарантирует отсутствие рекламы внутри embed." },
+  { title: "Sota Connect VPN", state: "blocked",
+    detail: "`sota-connect.service` `kittend` active; `xvfb`, `sotavpn`, `xdotool`, `scrot`, `libEGL`, `libGLESv2`; нет `kittend` `key`/`activate`, `SOCKS5/HTTP proxy`, `Timed out waiting for OpenGL frame`; ключ только secret-file." },
+  { title: "Внешний домен brief.litoai.site", state: "blocked",
+    detail: "Caddy `brief.litoai.site -> 172.20.0.1:8080`, A `91.143.50.63`; D-Link перехватывает `80/443`, `Caddy-HTTPS`, no CGNAT check; `cloudflared` есть, но `CLOUDFLARE_API_TOKEN` не поднял `SOTA`/Tunnel." },
+  { title: "`xray-vpn` / `xray`", state: "blocked",
+    detail: "`xray` `:::1080/:::2080`, no published ports, `http_code=000`, `SSL UNEXPECTED_EOF`, `xray` `http_code=000`." },
+  { title: "Full text edge cases", state: "todo",
+    detail: "Wired `partial`, `from_feed`, Phoronix fallback, `extract_blocks`, `clean_blocks`, article cache; `api/article` `partial`." },
+];
+
+function renderDevMode() {
+  if (!sheetEl.hidden) closeSheet();
+  closeArticle();
+  feedEl.innerHTML = `
+    <div class="e-note dev-note"><b>Dev mode</b> · 3× tap на логотип. Недоделанные функции, блокеры. Секреты не показываются.</div>
+    <div class="e-list">${DEV_TODO.map((item) => `
+      <article class="e-card dev-card" data-state="${esc(item.state)}">
+        <div class="e-meta"><span class="dev-state">${esc(item.state)}</span></div>
+        <h2 class="e-title">${esc(item.title)}</h2>
+        <p class="e-text">${esc(item.detail)}</p>
+      </article>`).join("")}</div>
+    <button class="more" id="dev-close">Вернуться</button>`;
+  document.getElementById("dev-close").addEventListener("click", () => { rebuildRank(true); renderFeed(); });
+}
+
 function renderFeed() {
   if (state.category === "translator") {
     renderTranslator();
@@ -1670,6 +1706,18 @@ function reflectSettingsAndBoot() {
     renderFeed();
   });
   window.addEventListener("hashchange", route);
+
+  const brandEl = document.getElementById("brand");
+  let brandTaps = 0;
+  let brandLastTap = 0;
+  if (brandEl) {
+    brandEl.addEventListener("click", () => {
+      const now = Date.now();
+      brandTaps = (now - brandLastTap > 600) ? 1 : brandTaps + 1;
+      brandLastTap = now;
+      if (brandTaps >= 3) { brandTaps = 0; renderDevMode(); }
+    });
+  }
 
   renderTabs();
   showSkeletons();
