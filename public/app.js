@@ -319,7 +319,19 @@ function rebuildRank(resetShown) {
 
 function switchCategory(key) {
   if (key === "articles") key = state.articleCategory || "all";
-  if (state.category === key) return;
+  const articleOpen = !articleEl.hidden
+    || location.hash.startsWith("#a/") || location.pathname.startsWith("/a/");
+  if (state.category === key && !articleOpen) return;
+
+  // Close any open article; bottom menu switches section, not just highlights it.
+  if (!sheetEl.hidden) closeSheet();
+  closeArticle();
+  if (location.hash.startsWith("#a/")) {
+    history.replaceState(null, "", location.pathname + location.search);
+  } else if (location.pathname.startsWith("/a/")) {
+    history.replaceState(null, "", "/" + location.search);
+  }
+
   if (key !== "video" && key !== "cards") state.articleCategory = key;
   state.category = key;
   renderTabs();
