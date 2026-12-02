@@ -839,7 +839,7 @@ function openSheet(wordText, sentenceIndex, countTap, sentenceOverride) {
     key,
     sentence,
     sentRu: "",
-    sentLoading: !!sentence,
+    sentLoading: false,
     context: "",
     ctxLoading: !!sentence,
   };
@@ -958,48 +958,55 @@ async function fetchWord(word, sentence) {
       saveStore();
       if (sheetCtx && sheetCtx.key === key && sheetCtx.sentence === sentence) {
         if (data.context) sheetCtx.context = data.context;
-        if (data.sentence && sheetCtx.sentence) sheetCtx.sentRu = data.sentence;
+        // Full-sentence translation is NOT stored permanently and NOT auto-shown;
+        // every sheet open starts with sentRu="" and requires a fresh request.
         sheetCtx.ctxLoading = false;
-        sheetCtx.sentLoading = false;
         renderSheet();
       } else if (!sentence && sheetCtx && sheetCtx.key === key) {
         sheetCtx.ctxLoading = false;
-        sheetCtx.sentLoading = false;
         renderSheet();
       }
     } else {
       word.err = true;
       if (sheetCtx && sheetCtx.key === key && sheetCtx.sentence === sentence) {
         sheetCtx.ctxLoading = false;
-        sheetCtx.sentLoading = false;
         renderSheet();
       }
     }
   } catch (error) {
     if (sheetCtx && sheetCtx.key === key && sheetCtx.sentence === sentence) {
       sheetCtx.ctxLoading = false;
-      sheetCtx.sentLoading = false;
       renderSheet();
     }
   }
 }
 
 async function translateSheetSentence() {
-  if (!sheetCtx || !sheetCtx.sentence || sheetCtx.sentLoading) return;
-  if (sheetCtx.sentRu) return;
-  sheetCtx.sentLoading = true;
+  const ctx = sheetCtx;
+  if (!ctx || !ctx.sentence || ctx.sentLoading) return;
+  const key = ctx.key;
+  const sentence = ctx.sentence;
+  // Re-ask every time: never treat a previous sentence translation as permanent.
+  ctx.sentRu = "";
+  ctx.sentLoading = true;
   renderSheet();
   try {
     const response = await fetch(
-      "/api/translate?mode=sentence&q=" + encodeURIComponent(sheetCtx.sentence)
+      "/api/translate?mode=sentence&q=" + encodeURIComponent(sentence)
     );
     const data = await response.json();
-    sheetCtx.sentRu = data.translation || "Не получилось перевести.";
+    if (sheetCtx === ctx && sheetCtx.key === key && sheetCtx.sentence === sentence) {
+      sheetCtx.sentRu = data.translation || "Не получилось перевести.";
+    }
   } catch (error) {
-    sheetCtx.sentRu = "Не получилось перевести.";
+    if (sheetCtx === ctx && sheetCtx.key === key && sheetCtx.sentence === sentence) {
+      sheetCtx.sentRu = "Не получилось перевести.";
+    }
   } finally {
-    sheetCtx.sentLoading = false;
-    renderSheet();
+    if (sheetCtx === ctx && sheetCtx.key === key && sheetCtx.sentence === sentence) {
+      sheetCtx.sentLoading = false;
+      renderSheet();
+    }
   }
 }
 
