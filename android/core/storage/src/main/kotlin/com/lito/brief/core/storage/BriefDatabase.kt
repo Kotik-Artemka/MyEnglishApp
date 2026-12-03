@@ -81,26 +81,38 @@ class BriefDatabase private constructor(context: Context) : SQLiteOpenHelper(con
             """.trimIndent()
         )
         db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+        db.execSQL(
+            """
+            CREATE TABLE favorites (
+                article_id TEXT PRIMARY KEY,
+                ts INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS word_stats")
-        db.execSQL("DROP TABLE IF EXISTS words")
-        db.execSQL("DROP TABLE IF EXISTS paragraphs")
-        db.execSQL("DROP TABLE IF EXISTS articles")
-        db.execSQL("DROP TABLE IF EXISTS meta")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS favorites (
+                    article_id TEXT PRIMARY KEY,
+                    ts INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+        }
     }
 
     fun replaceArticles(articles: List<Article>) {
         writableDatabase.let { db ->
             db.beginTransaction()
             try {
-                db.execSQL("DELETE FROM articles")
+                // Keep older rows: they are the offline archive and may still be
+                // referenced by favorites. Fresh rows replace their previous copy.
                 articles.forEach { article ->
                     db.insertWithOnConflict("articles", null, article.toValues(), SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                db.execSQL("DELETE FROM paragraphs WHERE article_id NOT IN (SELECT id FROM articles)")
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -122,7 +134,7 @@ class BriefDatabase private constructor(context: Context) : SQLiteOpenHelper(con
             args += like
             args += like
         }
-        val sql = "SELECT * FROM articles WHERE $where ORDER BY ts DESC"
+        val sql = "SELECT * FROM articles WHERE $where ORDER BY ts DESC LIMIT 400"
         readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor ->
             return mutableListOf<Article>().also { list ->
                 while (cursor.moveToNext()) list += cursor.toArticle()
@@ -134,6 +146,19 @@ class BriefDatabase private constructor(context: Context) : SQLiteOpenHelper(con
         readableDatabase.rawQuery("SELECT * FROM articles WHERE id = ?", arrayOf(id)).use { cursor ->
             if (cursor.moveToNext()) cursor.toArticle() else null
         }
+
+    fun articlesByIds(ids: Collection<String>): List<Article> {
+        if (ids.isEmpty()) return emptyList()
+        val placeholders = ids.joinToString(",") { "?" }
+        readableDatabase.rawQuery(
+            "SELECT * FROM articles WHERE id IN ($placeholders) ORDER BY ts DESC",
+            ids.toTypedArray(),
+        ).use { cursor ->
+            return mutableListOf<Article>().also { list ->
+                while (cursor.moveToNext()) list += cursor.toArticle()
+            }
+        }
+    }
 
     fun saveDetail(detail: ArticleDetail) {
         writableDatabase.let { db ->
@@ -225,6 +250,80 @@ class BriefDatabase private constructor(context: Context) : SQLiteOpenHelper(con
             db.delete("words", "key = ?", arrayOf(key))
             db.delete("word_stats", "key = ?", arrayOf(key))
         }
+    }
+
+    fun setWordBonus(key: String, bonus: Int) {
+        writableDatabase.let { db ->
+            db.execSQL(
+                "UPDATE words SET bonus = ?, last_seen = ? WHERE key = ?",
+                arrayOf<Any>(bonus, System.currentTimeMillis(), key),
+            )
+        }
+    }
+
+    fun setWordManual(key: String, manual: Boolean) {
+        writableDatabase.let { db ->
+            db.execSQL(
+                "UPDATE words SET manual = ? WHERE key = ?",
+                arrayOf<Any>(if (manual) 1 else 0, key),
+            )
+        }
+    }
+
+    fun wordCount(): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM words", null).use { cursor ->
+            if (cursor.moveToNext()) cursor.getInt(0) else 0
+        }
+
+    fun favoriteIds(): Set<String> =
+        readableDatabase.rawQuery("SELECT article_id FROM favorites ORDER BY ts DESC", null).use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+
+    fun isFavorite(id: String): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM favorites WHERE article_id = ? LIMIT 1",
+            arrayOf(id),
+        ).use { it.moveToNext() }
+
+    fun setFavorite(id: String, favorite: Boolean) {
+        writableDatabase.let { db ->
+            if (favorite) {
+                val values = android.content.ContentValues().apply {
+                    put("article_id", id)
+                    put("ts", System.currentTimeMillis())
+                }
+                db.insertWithOnConflict("favorites", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            } else {
+                db.delete("favorites", "article_id = ?", arrayOf(id))
+            }
+        }
+    }
+
+    fun replaceFavorites(ids: Collection<String>) {
+        writableDatabase.let { db ->
+            db.beginTransaction()
+            try {
+                db.delete("favorites", null, null)
+                val now = System.currentTimeMillis()
+                ids.forEachIndexed { index, id ->
+                    val values = android.content.ContentValues().apply {
+                        put("article_id", id)
+                        put("ts", now - index)
+                    }
+                    db.insertWithOnConflict("favorites", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun clearFavorites() {
+        writableDatabase.let { it.delete("favorites", null, null) }
     }
 
     fun stats(key: String): WordStats? =
@@ -342,7 +441,7 @@ class BriefDatabase private constructor(context: Context) : SQLiteOpenHelper(con
     }
 
     companion object {
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         @Volatile
         private var instance: BriefDatabase? = null

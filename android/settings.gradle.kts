@@ -21,7 +21,9 @@ include(
     ":core:storage",
     ":core:network",
     ":core:dictionary",
+    ":core:ui",
     ":feature:articles",
     ":feature:vocabulary",
     ":feature:settings",
+    ":feature:account",
 )

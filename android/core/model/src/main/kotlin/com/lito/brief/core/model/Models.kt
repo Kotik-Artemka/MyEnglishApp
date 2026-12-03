@@ -36,7 +36,21 @@ data class WordSense(
     val alternatives: List<String> = emptyList(),
     val past: String? = null,
     val participle: String? = null,
+    val context: String? = null,
     val source: String = "offline",
+)
+
+data class RemoteUser(
+    val id: String,
+    val username: String,
+)
+
+data class AuthResult(
+    val ok: Boolean,
+    val user: RemoteUser? = null,
+    val token: String? = null,
+    val error: String? = null,
+    val status: Int = 0,
 )
 
 data class WordEntry(

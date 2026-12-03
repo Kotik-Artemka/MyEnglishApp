@@ -2,39 +2,62 @@ package com.lito.brief
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.lito.brief.core.ui.BriefColors
+import com.lito.brief.core.ui.BriefDivider
+import com.lito.brief.core.ui.BriefTheme
+import com.lito.brief.feature.account.AccountRoute
 import com.lito.brief.feature.articles.ArticlesRoute
 import com.lito.brief.feature.articles.ArticlesViewModel
 import com.lito.brief.feature.settings.SettingsRoute
+import com.lito.brief.feature.vocabulary.CardsRoute
 import com.lito.brief.feature.vocabulary.VocabularyRoute
-import com.lito.brief.ui.theme.BriefTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             BriefTheme {
                 BriefApp()
@@ -43,35 +66,36 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private enum class RootTab(val label: String, val icon: ImageVector) {
+    FEED("Статьи", Icons.Outlined.Article),
+    CARDS("Карточки", Icons.Outlined.Style),
+    VOCAB("Словарь", Icons.Outlined.MenuBook),
+}
 
-private val tabs = listOf(
-    Tab("Новости", Icons.Default.Home),
-    Tab("Словарь", Icons.AutoMirrored.Filled.List),
-    Tab("Настройки", Icons.Default.Settings),
-)
+private enum class Overlay { ACCOUNT, SETTINGS }
 
 @Composable
 private fun BriefApp() {
-    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(RootTab.FEED) }
+    var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
+
     val articlesVm: ArticlesViewModel = viewModel()
     val articlesState by articlesVm.ui.collectAsState()
-    val articleOpen = selected == 0 && articlesState.selectedId != null
+    val articleOpen = tab == RootTab.FEED && articlesState.selectedId != null
+    val chromeVisible = overlay == null && !articleOpen
+
+    BackHandler(enabled = overlay != null) { overlay = null }
+
+    LaunchedEffect(tab, overlay) {
+        if (tab == RootTab.FEED && overlay == null) articlesVm.reload()
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = BriefColors.bg,
         bottomBar = {
-            if (!articleOpen) {
-                NavigationBar {
-                    tabs.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = selected == index,
-                            onClick = { selected = index },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
+            if (chromeVisible) {
+                BriefBottomBar(selected = tab, onSelect = { tab = it })
             }
         },
     ) { padding ->
@@ -80,10 +104,80 @@ private fun BriefApp() {
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            when (selected) {
-                0 -> ArticlesRoute(vm = articlesVm)
-                1 -> VocabularyRoute()
-                else -> SettingsRoute(onSync = articlesVm::sync)
+            when (overlay) {
+                Overlay.ACCOUNT -> AccountRoute(
+                    onBack = { overlay = null },
+                    onOpenSettings = { overlay = Overlay.SETTINGS },
+                    onAccountChanged = { articlesVm.refreshFavorites() },
+                )
+
+                Overlay.SETTINGS -> SettingsRoute(
+                    onBack = { overlay = Overlay.ACCOUNT },
+                    onSync = articlesVm::sync,
+                )
+
+                null -> when (tab) {
+                    RootTab.FEED -> ArticlesRoute(
+                        vm = articlesVm,
+                        onOpenAccount = { overlay = Overlay.ACCOUNT },
+                        onOpenVocabulary = { tab = RootTab.VOCAB },
+                    )
+
+                    RootTab.CARDS -> CardsRoute()
+
+                    RootTab.VOCAB -> VocabularyRoute()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BriefBottomBar(selected: RootTab, onSelect: (RootTab) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(BriefColors.bg),
+    ) {
+        BriefDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(58.dp),
+        ) {
+            RootTab.entries.forEach { item ->
+                val active = item == selected
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clickable { onSelect(item) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(
+                                if (active) BriefColors.accent else androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Icon(
+                        item.icon,
+                        contentDescription = item.label,
+                        tint = if (active) BriefColors.accent else BriefColors.dim,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        item.label,
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) BriefColors.text else BriefColors.muted,
+                    )
+                }
             }
         }
     }

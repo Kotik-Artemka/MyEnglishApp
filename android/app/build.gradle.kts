@@ -12,8 +12,8 @@ android {
         applicationId = "com.lito.brief"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = 2
+        versionName = "2.1.0"
     }
 
     buildFeatures {
@@ -35,6 +35,8 @@ dependencies {
     implementation(project(":feature:articles"))
     implementation(project(":feature:vocabulary"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:account"))
+    implementation(project(":core:ui"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)

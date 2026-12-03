@@ -1,7 +1,10 @@
 package com.lito.brief.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,42 +12,46 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lito.brief.core.model.RemoteEndpoint
+import com.lito.brief.core.ui.BriefButton
+import com.lito.brief.core.ui.BriefCard
+import com.lito.brief.core.ui.BriefColors
+import com.lito.brief.core.ui.BriefDivider
+import com.lito.brief.core.ui.BriefTextField
+import com.lito.brief.core.ui.BriefTopBar
 
 @Composable
-fun SettingsRoute(onSync: () -> Unit, vm: SettingsViewModel = viewModel()) {
+fun SettingsRoute(
+    onBack: () -> Unit,
+    onSync: () -> Unit,
+    vm: SettingsViewModel = viewModel(),
+) {
     val state by vm.ui.collectAsState()
     SettingsScreen(
         state = state,
+        onBack = onBack,
         onManual = vm::setManual,
         onDetect = vm::detect,
         onSave = vm::saveManual,
@@ -53,119 +60,155 @@ fun SettingsRoute(onSync: () -> Unit, vm: SettingsViewModel = viewModel()) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
     state: SettingsUiState,
+    onBack: () -> Unit,
     onManual: (String) -> Unit,
     onDetect: () -> Unit,
     onSave: () -> Unit,
     onReset: () -> Unit,
     onSync: () -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Настройки", fontWeight = FontWeight.Bold) })
-        },
-    ) { padding ->
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(BriefColors.bg)
+            .statusBarsPadding(),
+    ) {
+        BriefTopBar(
+            title = "Настройки",
+            subtitle = "Сервер и офлайн",
+            onBack = onBack,
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SectionCard("Подключение") {
+            Section("ПОДКЛЮЧЕНИЕ") {
                 EndpointLine(state.endpoint)
                 if (state.status.isNotBlank()) {
                     Text(
                         state.status,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (state.status.contains("не найден") || state.status.contains("не ответил")) {
+                            BriefColors.danger
+                        } else {
+                            BriefColors.muted
+                        },
                     )
                 }
-                OutlinedTextField(
+                Spacer(Modifier.height(2.dp))
+                BriefTextField(
                     value = state.manual,
                     onValueChange = onManual,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Адрес сервера") },
-                    placeholder = { Text("http://192.168.1.150:8080") },
-                    shape = RoundedCornerShape(14.dp),
+                    placeholder = "http://192.168.1.150:8080",
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onDetect, enabled = !state.busy) {
-                        if (state.busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(Icons.Default.Search, contentDescription = null)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text("Найти сервер")
-                    }
-                    OutlinedButton(onClick = onSave, enabled = !state.busy) {
-                        Text("Сохранить адрес")
-                    }
+                    BriefButton(
+                        text = if (state.busy) "Ищу…" else "Найти сервер",
+                        onClick = onDetect,
+                        icon = Icons.Outlined.Search,
+                        enabled = !state.busy,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BriefButton(
+                        text = "Сохранить адрес",
+                        onClick = onSave,
+                        enabled = !state.busy,
+                        accent = false,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Text(
                     "Приложение сначала пробует домен, затем домашний IP и Tailscale. " +
                         "Если сервер не отвечает, открываются сохранённые статьи.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = BriefColors.dim,
                 )
-                TextButton(onClick = onReset) { Text("Сбросить адрес") }
+                BriefButton(
+                    text = "Сбросить адрес",
+                    onClick = onReset,
+                    accent = false,
+                )
             }
 
-            SectionCard("Статьи офлайн") {
-                Text(
-                    "После синхронизации список и тексты статей сохраняются в памяти телефона. " +
-                        "Словарь на 20 036 слов работает без интернета.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Button(onClick = onSync, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
+            Section("СТАТЬИ ОФЛАЙН") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = BriefColors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Spacer(Modifier.width(8.dp))
-                    Text("Синхронизировать статьи")
+                    Text(
+                        "Список и тексты статей сохраняются в памяти телефона.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BriefColors.text,
+                    )
                 }
                 Text(
-                    "Кнопка запускает обновление в фоне. Вернись на вкладку «Новости» и дождись статуса «Синхронизировано».",
+                    "Словарь на 20 036 слов и переведённые слова работают без интернета.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = BriefColors.muted,
                 )
-            }
-
-            SectionCard("О приложении") {
-                Text("BRIEF 2.0", fontWeight = FontWeight.Bold)
+                BriefButton(
+                    text = "Синхронизировать статьи",
+                    onClick = onSync,
+                    icon = Icons.Outlined.Refresh,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Text(
-                    "Нативное Android-приложение: новости, офлайн-чтение, словарь и тренировка слов. " +
-                        "Серверная часть не менялась.",
+                    "Обновление идёт в фоне: лента не блокируется и продолжает показывать кэш.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = BriefColors.dim,
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
+            Section("О ПРИЛОЖЕНИИ") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.Settings,
+                        contentDescription = null,
+                        tint = BriefColors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "BRIEF 2.1",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    "Нативное Android-приложение: новости на английском, офлайн-чтение, " +
+                        "словарь, перевод и карточки слов. Серверная часть не менялась.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BriefColors.muted,
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            HorizontalDivider()
+private fun Section(title: String, content: @Composable () -> Unit) {
+    BriefCard(contentPadding = PaddingValues(14.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            color = BriefColors.dim,
+        )
+        Spacer(Modifier.height(8.dp))
+        BriefDivider()
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             content()
         }
     }
@@ -173,16 +216,26 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun EndpointLine(endpoint: RemoteEndpoint?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Column {
         Text(
-            "Сейчас: ",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "СЕЙЧАС",
+            style = MaterialTheme.typography.labelSmall,
+            color = BriefColors.dim,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            endpoint?.name ?: "не выбран",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
-            endpoint?.let { "${it.name} · ${it.baseUrl}" } ?: "не выбран",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            endpoint?.baseUrl ?: "поиск выполнится при первом запросе",
+            style = MaterialTheme.typography.bodySmall,
+            color = BriefColors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

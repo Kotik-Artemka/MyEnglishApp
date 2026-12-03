@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lito.brief.core.model.RemoteEndpoint
 import com.lito.brief.core.network.BriefApi
 import com.lito.brief.core.network.EndpointDiscovery
+import com.lito.brief.core.network.SessionStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -21,7 +22,8 @@ data class SettingsUiState(
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val endpoints = EndpointDiscovery(app)
-    private val api = BriefApi(endpoints)
+    private val session = SessionStore(app)
+    private val api = BriefApi(endpoints, session)
 
     private val _ui = MutableStateFlow(
         SettingsUiState(
