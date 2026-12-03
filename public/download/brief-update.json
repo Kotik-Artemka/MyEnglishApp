@@ -1,10 +1,10 @@
 {
-  "version_code": 5,
-  "version_name": "2.3.1",
-  "apk": "brief-2.3.1.apk",
-  "size": 18094515,
-  "sha256": "2276ac35d0e7cd8c6750feab9572368740c551e54b15bfe8932cab8d050c5ef7",
-  "changelog": "Обновление: исправлен чёрный текст в заголовках и абзацах статей/карточек. Цвет текста теперь задаётся явно для тёмной темы.",
+  "version_code": 6,
+  "version_name": "2.3.2",
+  "apk": "brief-2.3.2.apk",
+  "size": 18111062,
+  "sha256": "59da90926d3cb6760e7d9bbf55397251728275e82ebb92ed350bf48319a652d4",
+  "changelog": "Release signing: исправлена установка обновлений из приложения (не debug-ключ). Теперь APK подписывается release keystore.",
   "published": "2026-12-04",
   "mandatory": false,
   "min_sdk": 26
