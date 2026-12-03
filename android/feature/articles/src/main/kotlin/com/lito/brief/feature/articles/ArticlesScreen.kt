@@ -735,12 +735,15 @@ private fun ParagraphView(paragraph: Paragraph, onWord: (String, String?) -> Uni
         "h" -> Text(
             paragraph.text,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(color = BriefColors.text),
             fontWeight = FontWeight.Bold,
         )
 
         "li" -> Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Text("•  ", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "•  ",
+                style = MaterialTheme.typography.bodyLarge.copy(color = BriefColors.text),
+            )
             ClickableWordText(
                 text = paragraph.text,
                 onWord = { word -> onWord(word, paragraph.text) },
@@ -756,7 +759,7 @@ private fun ParagraphView(paragraph: Paragraph, onWord: (String, String?) -> Uni
                     lineHeight = 28.sp,
                 )
             } else {
-                MaterialTheme.typography.bodyLarge
+                MaterialTheme.typography.bodyLarge.copy(color = BriefColors.text)
             }
             ClickableWordText(
                 text = paragraph.text,
