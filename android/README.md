@@ -83,7 +83,7 @@ http://100.83.113.123:8080
 
 ## In-app updates
 
-The app checks `GET /api/update` on startup and from **Настройки → Обновление**. The server reads `public/download/brief-update.json`, serves the referenced APK from `public/download/`, and returns an absolute download URL built from the current `Host` / `X-Forwarded-Proto`. The same mechanism therefore works through `https://brief.litoai.site`, `http://192.168.1.150:8080`, Tailscale, and a manual endpoint.
+The app checks `GET /api/update` on startup and from **Настройки → Обновление**. When a newer version is reported, a dialog opens on launch automatically (or via the banner): version, changelog, download progress, and buttons «Обновить» / «Установить» / «Позже». «Обновить» downloads the APK from the server, verifies it, and hands off to the system package installer. Tapping the banner at the bottom also opens the dialog.
 
 `/api/update` response fields:
 
