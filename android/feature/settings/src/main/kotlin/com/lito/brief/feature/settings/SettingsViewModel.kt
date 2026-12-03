@@ -41,7 +41,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.busy) return
         viewModelScope.launch {
             _ui.update { it.copy(busy = true, status = "Ищу сервер…") }
-            val found = api.detect { message -> _ui.update { it.copy(status = message) } }
+            val found = api.detect { message -> _ui.update { it.copy(status = "Проверяю: $message…") } }
             _ui.update {
                 it.copy(
                     endpoint = found ?: it.endpoint,

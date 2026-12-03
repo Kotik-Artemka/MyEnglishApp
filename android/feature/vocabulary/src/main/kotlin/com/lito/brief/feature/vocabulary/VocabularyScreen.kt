@@ -170,14 +170,6 @@ private fun VocabularyScreen(
         BriefTopBar(
             title = "Словарик",
             subtitle = "L${stats.level} · ${stats.entries.size} слов · к повторению ${state.dueCount}",
-            actions = {
-                BriefIconButton(
-                    icon = Icons.Outlined.MenuBook,
-                    contentDescription = "Словарь",
-                    onClick = {},
-                    active = true,
-                )
-            },
         )
 
         LazyColumn(
