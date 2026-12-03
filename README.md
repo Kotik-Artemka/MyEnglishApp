@@ -63,6 +63,12 @@ sudo systemctl status brief
 только на HTTPS (или localhost). После подключения домена приложение
 можно ставить на телефон и читать офлайн.
 
+## Android APK
+
+Нативное Android-приложение лежит в `android/` (Kotlin + Jetpack Compose),
+собирается в `android/app/build/outputs/apk/debug/app-debug.apk`.
+Подробнее: `android/README.md`.
+
 ## Словарик
 
 - Иконка книги → «Словарик»: портфель + список.

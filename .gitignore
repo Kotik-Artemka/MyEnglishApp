@@ -4,3 +4,15 @@ __pycache__/
 local.log
 *.bak
 *.bak.*
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/*/build/
+android/*/*/build/
+android/local.properties
+android/captures/
+android/.idea/
+*.iml
+*.jks
+*.keystore
