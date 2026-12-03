@@ -912,3 +912,8 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; color: var(--dim);
 }
 .dev-card[data-state="blocked"] .dev-state { color: rgba(220, 120, 120, .9); }
+
+/* PWA install */
+
+#installBtn[hidden] { display: none; }
+#installBtn { color: var(--accent); border-color: rgba(183, 200, 221, .32); background: var(--accent-soft); }

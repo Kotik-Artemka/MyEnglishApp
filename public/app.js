@@ -1699,6 +1699,24 @@ document.addEventListener("click", (event) => {
 
 reflectSettingsAndBoot();
 
+let deferredPrompt = null;
+
+function isStandalone() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.matchMedia("(display-mode: minimal-ui)").matches
+    || navigator.standalone === true;
+}
+
+function showInstall() {
+  const btn = document.getElementById("installBtn");
+  if (btn && !isStandalone()) btn.hidden = false;
+}
+
+function hideInstall() {
+  const btn = document.getElementById("installBtn");
+  if (btn) btn.hidden = true;
+}
+
 function reflectSettingsAndBoot() {
   applySettings();
   refreshBtn.addEventListener("click", refresh);
@@ -1710,6 +1728,29 @@ function reflectSettingsAndBoot() {
     renderFeed();
   });
   window.addEventListener("hashchange", route);
+
+  // PWA install (Chrome): capture beforeinstallprompt, expose a button.
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredPrompt = event;
+    showInstall();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    hideInstall();
+    toast("Установлено как приложение");
+  });
+  const installBtn = document.getElementById("installBtn");
+  if (installBtn) {
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      try { await deferredPrompt.userChoice; } catch (error) { /* ignore */ }
+      deferredPrompt = null;
+      hideInstall();
+    });
+  }
+  if (isStandalone()) hideInstall();
 
   const brandEl = document.getElementById("brand");
   let brandTaps = 0;
