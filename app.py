@@ -1618,7 +1618,15 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "localhost:8080").strip()
         scheme = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
         if scheme not in ("http", "https"):
-            scheme = "https" if self.headers.get("X-Forwarded-Ssl") == "on" else "http"
+            hostname = host.rsplit(":", 1)[0] if ":" in host else host
+            local = (
+                hostname in ("localhost", "127.0.0.1")
+                or hostname.startswith("192.168.")
+                or hostname.startswith("10.")
+                or hostname.startswith("172.")
+                or hostname.startswith("100.")
+            )
+            scheme = "http" if local else "https"
         base = "%s://%s" % (scheme, host)
         apk_url = "%s/download/%s" % (base, urllib.parse.quote(apk_name))
 
@@ -1668,8 +1676,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(os.path.getsize(full)))
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             self.end_headers()
-            with open(full, "rb") as handle:
-                shutil.copyfileobj(handle, self.wfile, 256 * 1024)
+            try:
+                with open(full, "rb") as handle:
+                    shutil.copyfileobj(handle, self.wfile, 256 * 1024)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             return
         with open(full, "rb") as handle:
             body = handle.read()

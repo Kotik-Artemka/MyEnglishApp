@@ -108,9 +108,8 @@ To publish a new version:
 
 1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`.
 2. Build `./gradlew assembleDebug`.
-3. Copy the APK to `public/download/brief-<version>.apk`.
-4. Update `public/download/brief-update.json` (`version_code`, `version_name`, `apk`, `size`, `sha256`, `changelog`, `published`).
-5. Deploy/pull the server files. The server computes the SHA-256 itself, so the hash field is informational.
+3. Run `python scripts/publish_android_update.py --apk android/app/build/outputs/apk/debug/app-debug.apk --version-code <N> --version-name <X.Y.Z> --changelog "Что нового"`.
+4. Deploy/pull the server files. The server computes the SHA-256 itself, so the hash field is informational.
 
 If `/api/update` or the metadata file is missing, the app simply shows an update check error and continues working offline. The update feature never blocks startup or cached content.
 
