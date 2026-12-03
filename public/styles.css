@@ -917,3 +917,128 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 
 #installBtn[hidden] { display: none; }
 #installBtn { color: var(--accent); border-color: rgba(183, 200, 221, .32); background: var(--accent-soft); }
+
+/* ============================================================
+   Windows Mobile / Windows Phone Metro + slight skeuomorphism
+   Dark graphite kept. No emoji. Line icons kept. No external fonts.
+   ============================================================ */
+
+:root {
+  --bg: #0c0d0f;
+  --bg-2: #101114;
+  --surface: #17191d;
+  --surface-2: #1e2126;
+  --line: #2b2f36;
+  --line-2: #3a4049;
+  --text: #f0f1f3;
+  --muted: #a5aab2;
+  --dim: #6f747c;
+  --accent: #cfd8e4;
+  --accent-soft: rgba(207, 216, 228, .12);
+  --accent-2: rgba(207, 216, 228, .24);
+  --radius: 3px;
+  --shadow-sm: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 18px rgba(0,0,0,.34);
+  --shadow: 0 1px 0 rgba(255,255,255,.05) inset, 0 14px 30px rgba(0,0,0,.42);
+}
+
+body {
+  font-family: "Segoe UI Variable", "Segoe UI", "Segoe WP", "Segoe UI Symbol", system-ui, sans-serif;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.025), transparent 180px),
+    var(--bg);
+}
+
+/* `slight skeuomorphism`: raised panels, inset highlight, pressed states */
+.top, .a-top, .bottomnav, .sheet-panel {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.012) 45%, transparent 100%),
+    rgba(12, 13, 15, .88);
+  border-color: rgba(58, 64, 73, .7);
+}
+.card, .e-card, .v-hero, .v-add, .v-tr.tr-page, .sheet-panel, .a-note, .a-orig {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.045), transparent 34%),
+    var(--surface);
+  border: 1px solid rgba(58, 64, 73, .65);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+.card h2 { letter-spacing: -.01em; font-weight: 650; }
+.card .meta, .e-meta { text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+.card .summary, .e-text { line-height: 1.58; }
+.foot { color: var(--dim); }
+
+/* Windows Phone-style pivot tabs */
+.tabs { padding-bottom: 8px; }
+.tab, .v-tab, .bottomnav button {
+  border-radius: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  font-weight: 600;
+}
+.tab[aria-pressed="true"], .v-tab[aria-pressed="true"], .bottomnav button[aria-pressed="true"] {
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.02));
+  border-color: rgba(207,216,228,.28);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* application bar */
+.bottomnav {
+  border-top: 1px solid rgba(58, 64, 73, .8);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.035), transparent 70%),
+    rgba(12, 13, 15, .94);
+}
+.bottomnav button { font-size: 11px; }
+
+/* buttons: Metro flat + small skeuomorphic lift/press */
+.iconbtn, .v-btn, .sh-know, .sh-del, .more, .card-choice, .sh-sent-btn, .a-orig, .a-feedback button {
+  border-radius: var(--radius);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.055), transparent 48%),
+    var(--surface-2);
+  border: 1px solid rgba(58, 64, 73, .75);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 6px 14px rgba(0,0,0,.24);
+}
+.iconbtn:active, .v-btn:active, .sh-know:active, .sh-del:active, .more:active,
+.card-choice:active, .sh-sent-btn:active, .a-feedback button:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.02);
+}
+.iconbtn.on, .v-tab[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(207,216,228,.20), rgba(207,216,228,.08));
+  border-color: rgba(207,216,228,.42);
+}
+
+/* inputs: inset fields */
+.v-input, .sh-sent-btn, input, textarea, select {
+  border-radius: var(--radius);
+  background:
+    linear-gradient(180deg, rgba(0,0,0,.18), rgba(0,0,0,.05)),
+    var(--bg-2);
+  border: 1px solid rgba(58, 64, 73, .75);
+  box-shadow: inset 0 1px 4px rgba(0,0,0,.35);
+  color: var(--text);
+}
+.v-input:focus { border-color: rgba(207,216,228,.55); box-shadow: inset 0 1px 4px rgba(0,0,0,.35), 0 0 0 2px rgba(207,216,228,.12); }
+
+/* progress + choice chips */
+.card-progress-track, .v-track { border-radius: 1px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgba(0,0,0,.4); }
+.card-progress-track i, .v-track i { border-radius: 1px; background: linear-gradient(180deg, rgba(255,255,255,.18), transparent), var(--accent); }
+.sh-alts span, .v-tr-alts span, .v-tags i, .sh-lvl, .v-lvl, .lvlchip { border-radius: 2px; }
+.card-choice.correct { border-color: rgba(207,216,228,.55); }
+.card-choice.wrong { border-color: rgba(220,120,120,.55); }
+
+/* article reading */
+.a-body h1 { font-weight: 650; letter-spacing: -.02em; }
+.a-body p { line-height: 1.72; }
+.a-lead { border-left: 3px solid rgba(207,216,228,.25); padding-left: 12px; }
+
+/* sheet */
+.sheet-panel { border-radius: var(--radius); box-shadow: 0 -18px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05); }
+.sheet-grip { border-radius: 1px; }
+
+@media (min-width: 900px) {
+  .card, .e-card { border-radius: var(--radius); }
+}
