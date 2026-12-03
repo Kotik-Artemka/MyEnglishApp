@@ -1,4 +1,4 @@
-const VERSION = "brief-v17";
+const VERSION = "brief-v19";
 const SHELL_CACHE = VERSION + "-shell";
 const API_CACHE = VERSION + "-api";
 const IMG_CACHE = VERSION + "-img";

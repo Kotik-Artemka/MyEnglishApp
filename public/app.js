@@ -12,6 +12,7 @@ const CATS = [
   ["humor", "Юмор"],
   ["translator", "Переводчик"],
   ["easy", "Лёгкое"],
+  ["favorites", "Избранное"],
 ];
 
 const BOTTOM_NAV = [
@@ -29,6 +30,8 @@ const DEFAULT_STORE = () => ({
   seen: {},
   videoFavs: [],
   videos: [],
+  favorites: {},
+  account: null,
   cards: { date: "", done: [], answered: 0, stats: {}, correctToday: 0, wrongToday: 0 },
   settings: { hook: true },
 });
@@ -45,6 +48,8 @@ function loadStore() {
       seen: raw.seen && typeof raw.seen === "object" ? raw.seen : {},
       videoFavs: Array.isArray(raw.videoFavs) ? raw.videoFavs : [],
       videos: Array.isArray(raw.videos) ? raw.videos : [],
+      favorites: raw.favorites && typeof raw.favorites === "object" ? raw.favorites : {},
+      account: raw.account && typeof raw.account === "object" ? raw.account : null,
       cards: raw.cards && typeof raw.cards === "object"
         ? Object.assign({ date: "", done: [], answered: 0, stats: {}, correctToday: 0, wrongToday: 0 }, raw.cards)
         : { date: "", done: [], answered: 0, stats: {}, correctToday: 0, wrongToday: 0 },
@@ -315,6 +320,117 @@ function rebuildRank(resetShown) {
   if (resetShown) state.shown = 18;
 }
 
+function isFavorite(articleId) {
+  return !!(store.favorites && store.favorites[articleId]);
+}
+
+async function apiPost(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (store.account && store.account.token) headers.Authorization = "Bearer " + store.account.token;
+  const response = await fetch(path, {
+    method: "POST", headers, credentials: "same-origin", body: JSON.stringify(body || {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok && data.ok !== false, data, status: response.status };
+}
+
+async function loadFavorites() {
+  if (!store.account || !store.account.token) return;
+  try {
+    const response = await fetch("/api/favorites", {
+      credentials: "same-origin",
+      headers: { Authorization: "Bearer " + store.account.token },
+    });
+    const data = await response.json();
+    const ids = data.article_ids || [];
+    store.favorites = {};
+    for (const id of ids) store.favorites[id] = Date.now();
+    saveStore();
+  } catch (error) { /* keep local */ }
+}
+
+async function toggleFavorite(articleId, favorite) {
+  try {
+    const result = await apiPost("/api/favorite", { article_id: articleId, favorite });
+    if (!result.ok) return false;
+    if (!store.favorites) store.favorites = {};
+    if (favorite) store.favorites[articleId] = Date.now();
+    else delete store.favorites[articleId];
+    saveStore();
+    return true;
+  } catch (error) { return false; }
+}
+
+/* ------------------------------------------------------------------ accounts */
+
+const accountEl = document.getElementById("account");
+
+function openAccount() {
+  if (!accountEl) return;
+  if (!sheetEl.hidden) closeSheet();
+  closeArticle();
+  accountEl.hidden = false;
+  document.body.style.overflow = "hidden";
+  renderAccount();
+}
+
+function closeAccount() {
+  if (!accountEl) return;
+  accountEl.hidden = true;
+  accountEl.innerHTML = "";
+  document.body.style.overflow = "";
+}
+
+function renderAccount() {
+  if (!accountEl) return;
+  const user = store.account;
+  const logged = !!(user && user.token);
+  accountEl.innerHTML = `<div class="a-top">
+      <button class="iconbtn" id="ac-close" aria-label="Назад">${icon("back")}</button>
+      <span class="src">Аккаунт</span><span style="width:38px"></span></div>
+    <div class="a-body v-body">
+      ${logged
+        ? `<div class="e-note">Вошёл как <b>${esc(user.username || "")}</b>. Избранное синхронизируется на сервере.</div>
+           <button class="v-btn" id="ac-logout">Выйти</button>`
+        : `<div class="v-add" style="margin-top:12px">
+             <input id="ac-user" class="v-input" placeholder="логин (3-32, A-Za-z0-9_.-)" autocomplete="username">
+             <input id="ac-pass" class="v-input" type="password" placeholder="пароль (мин. 6)" autocomplete="current-password">
+             <div class="v-add-row">
+               <button class="v-btn" id="ac-login">Войти</button>
+               <button class="v-btn" id="ac-register">Создать аккаунт</button>
+             </div>
+             <p class="e-meta">Минимальный аккаунт для избранного. Пароль хэшируется на сервере, не выводится.</p>
+           </div>`}
+      <div class="v-tr-line" id="ac-msg"></div>
+    </div>`;
+  document.getElementById("ac-close").addEventListener("click", closeAccount);
+  const msg = () => document.getElementById("ac-msg");
+  if (logged) {
+    document.getElementById("ac-logout").addEventListener("click", async () => {
+      try { await apiPost("/api/logout", {}); } catch (error) { /* ignore */ }
+      store.account = null;
+      store.favorites = {};
+      saveStore();
+      renderAccount();
+    });
+  } else {
+    const submit = async (path) => {
+      const username = document.getElementById("ac-user").value.trim();
+      const password = document.getElementById("ac-pass").value;
+      try {
+        const result = await apiPost(path, { username, password });
+        if (!result.ok) { msg().textContent = result.data.error || "ошибка"; return; }
+        store.account = { username: result.data.user.username, token: result.data.token };
+        saveStore();
+        await loadFavorites();
+        renderAccount();
+      } catch (error) { msg().textContent = "не получилось"; }
+    };
+    document.getElementById("ac-login").addEventListener("click", () => submit("/api/login"));
+    document.getElementById("ac-register").addEventListener("click", () => submit("/api/register"));
+  }
+}
+
 /* ------------------------------------------------------------------ feed */
 
 function switchCategory(key) {
@@ -522,6 +638,19 @@ function renderEasy() {
       <p class="e-text">${textHtml(item.text)}</p>
     </article>`).join("");
   feedEl.innerHTML = note + `<div class="e-list">${html}</div>`;
+}
+
+function renderFavorites() {
+  const ids = Object.keys(store.favorites || {}).filter((id) => store.favorites[id]);
+  const articles = ids.map((id) => state.articles.find((a) => a.id === id)).filter(Boolean)
+    .sort((a, b) => (store.favorites[b.id] || 0) - (store.favorites[a.id] || 0));
+  if (!articles.length) {
+    feedEl.innerHTML = `<div class="empty">${icon("book")}
+      <p>Пока нет избранного. Открой статью и нажми «В избранное».</p></div>`;
+    return;
+  }
+  feedEl.innerHTML = `<div class="e-list">${articles.map(featureCard).join("")}</div>`;
+  bindCards();
 }
 
 /* ------------------------------------------------------------------ video */
@@ -859,6 +988,10 @@ function renderFeed() {
     renderEasy();
     return;
   }
+  if (state.category === "favorites") {
+    renderFavorites();
+    return;
+  }
   if (state.category === "video") {
     renderVideo();
     return;
@@ -1087,6 +1220,9 @@ function articleHtml(article) {
       <a class="a-orig" href="${esc(article.link)}" target="_blank" rel="noopener">
         ${icon("external")} Читать в источнике
       </a>
+      <button class="a-orig a-fav" id="a-fav" aria-pressed="${isFavorite(article.id)}">
+        ${icon("book")} ${isFavorite(article.id) ? "В избранном" : "В избранное"}
+      </button>
     </div>`;
 }
 
@@ -1125,6 +1261,26 @@ function bindArticle() {
       renderFeed();
     });
   });
+
+  const fav = document.getElementById("a-fav");
+  if (fav) {
+    fav.addEventListener("click", async () => {
+      const article = currentArticle();
+      if (!article) return;
+      const next = !isFavorite(article.id);
+      if (!store.account || !store.account.token) {
+        toast("Войди в аккаунт, чтобы сохранять избранное");
+        openAccount();
+        return;
+      }
+      const ok = await toggleFavorite(article.id, next);
+      if (ok) {
+        fav.setAttribute("aria-pressed", String(next));
+        fav.innerHTML = `${icon("book")} ${next ? "В избранном" : "В избранное"}`;
+        toast(next ? "В избранном" : "Убрано из избранного");
+      }
+    });
+  }
 }
 
 function markRead(article) {
@@ -1725,6 +1881,8 @@ function reflectSettingsAndBoot() {
   applySettings();
   refreshBtn.addEventListener("click", refresh);
   vocabBtn.addEventListener("click", openVocab);
+  const accountBtn = document.getElementById("accountBtn");
+  if (accountBtn) accountBtn.addEventListener("click", openAccount);
   hookToggle.addEventListener("click", () => {
     store.settings.hook = !store.settings.hook;
     saveStore();
@@ -1771,6 +1929,7 @@ function reflectSettingsAndBoot() {
   renderTabs();
   showSkeletons();
   load();
+  if (store.account && store.account.token) loadFavorites();
 
   if (location.pathname.startsWith("/a/")) {
     const deepId = decodeURIComponent(location.pathname.slice(3).replace(/\/$/, ""));

@@ -10,10 +10,12 @@ import subprocess
 import tempfile
 import difflib
 import hashlib
+import hmac
 import html as html_lib
 import json
 import os
 import re
+import secrets
 import socket
 import sqlite3
 import threading
@@ -25,6 +27,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, "public")
@@ -33,6 +36,8 @@ CACHE = os.path.join(DATA, "cache")
 FEED_BODIES = os.path.join(DATA, "feed")
 ARTICLES_JSON = os.path.join(DATA, "articles.json")
 TRANS_DB = os.path.join(DATA, "translate.db")
+USERS_DB = os.path.join(DATA, "users.db")
+SESSION_SECONDS = 30 * 24 * 60 * 60
 os.makedirs(CACHE, exist_ok=True)
 os.makedirs(FEED_BODIES, exist_ok=True)
 
@@ -116,6 +121,46 @@ def _strip_html(value):
     value = re.sub(r"<[^>]+>", " ", value or "")
     value = html_lib.unescape(value)
     return re.sub(r"\s+", " ", value).strip()
+
+
+def _image_block_worthy(attr, src):
+    low = (src or "").lower()
+    alt = " ".join([attr.get("alt", ""), attr.get("title", ""),
+                    attr.get("aria-label", ""), attr.get("class", ""),
+                    attr.get("id", ""), attr.get("role", "")]).lower()
+    # UI chrome, share/comment buttons, icons, logos, avatars, ads, tracking.
+    junk = ("spacer", "1x1", "pixel", "blank.gif", "blank.png", "tracking",
+            "transparent", "shim", "ad-", "-ad-", "advert", "banner", "sponsor",
+            "promo", "cta", "button", "btn-", "icon", "icons", "icon-",
+            "sprite", "social", "share", "sharing", "comment", "comments",
+            "reply", "respond", "avatar", "gravatar", "profile", "author",
+            "user", "logo", "branding", "favicon", "apple-touch", "app-store",
+            "appstore", "google-play", "googleplay", "google-plus", "googleplus",
+            "googlelogo", "gstatic", "/gstatic/", "facebook", "twitter", "x-logo",
+            "linkedin", "pinterest", "reddit", "whatsapp", "telegram", "tiktok",
+            "youtube-icon", "rss", "feed", "search", "menu", "hamburger",
+            "close", "arrow", "chevron", "download", "external", "new-window",
+            "print", "email", "mailto", "bookmark", "star", "rating", "emoji",
+            "emoticon", "smiley", "flag", "rosette", "award", "spinner", "loading")
+    hay = low + " " + alt
+    if any(token in hay for token in junk):
+        return False
+    if attr.get("role", "").lower() == "presentation" or attr.get("aria-hidden", "").lower() == "true":
+        return False
+
+    def _px(value):
+        match = re.match(r"\s*(\d+)", str(value or ""))
+        return int(match.group(1)) if match else 0
+
+    width = _px(attr.get("width") or attr.get("data-width") or attr.get("data-original-width"))
+    height = _px(attr.get("height") or attr.get("data-height") or attr.get("data-original-height"))
+    if width and width < 48:
+        return False
+    if height and height < 48:
+        return False
+    if width and height and width <= 2 and height <= 2:
+        return False
+    return True
 
 
 def _abs_url(value, base=""):
@@ -334,7 +379,8 @@ class Blocks(HTMLParser):
             elif raw.strip().endswith("]") and " " in raw.strip():
                 raw = raw.strip().split()[0]
             src = _abs_url(html_lib.unescape(raw.strip()), self.base)
-            if src and not re.search(r"(spacer|1x1|pixel|blank\.gif|spacer\.gif|tracking)", src, re.I):
+            if src and _image_block_worthy(attr, src) and not re.search(
+                    r"(spacer|1x1|pixel|blank\.gif|spacer\.gif|tracking)", src, re.I):
                 key = src.lower()
                 if key not in self.seen:
                     self.seen.add(key)
@@ -1202,6 +1248,135 @@ def subtitles_for_video(video_id):
             "provider": "none"}
 
 
+
+
+# ---------------------------------------------------------------- accounts + favorites
+
+def _users():
+    conn = sqlite3.connect(USERS_DB, timeout=10)
+    conn.execute("""CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL,
+        salt TEXT NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS favorites (
+        user_id TEXT NOT NULL, article_id TEXT NOT NULL, ts INTEGER NOT NULL,
+        PRIMARY KEY (user_id, article_id))""")
+    return conn
+
+
+def _password_hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120000).hex()
+
+
+def _username_ok(username):
+    return bool(re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username or ""))
+
+
+def _json_body(handler):
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or "0")
+    except Exception:
+        length = 0
+    raw = handler.rfile.read(max(0, min(length, 1_000_000))) if length > 0 else b"{}"
+    try:
+        return json.loads(raw.decode("utf-8", "replace") or "{}")
+    except Exception:
+        return {}
+
+
+def _session_token(handler):
+    auth = handler.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth.split(" ", 1)[1].strip()
+    try:
+        cookie = SimpleCookie(handler.headers.get("Cookie", ""))
+        return cookie["brief_session"].value if "brief_session" in cookie else ""
+    except Exception:
+        return ""
+
+
+def _session_user(handler):
+    token = _session_token(handler)
+    if not token:
+        return None
+    try:
+        conn = _users()
+        row = conn.execute(
+            "SELECT u.id, u.username FROM sessions s JOIN users u ON u.id=s.user_id "
+            "WHERE s.token=? AND s.expires>?", (token, int(time.time()))).fetchone()
+        conn.close()
+        return {"id": row[0], "username": row[1]} if row else None
+    except Exception:
+        return None
+
+
+def _set_session(conn, user_id):
+    token = secrets.token_urlsafe(32)
+    expires = int(time.time()) + SESSION_SECONDS
+    conn.execute("INSERT OR REPLACE INTO sessions (token, user_id, expires) VALUES (?,?,?)",
+                 (token, user_id, expires))
+    cookie = ("brief_session=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax"
+              % (token, SESSION_SECONDS))
+    return token, cookie
+
+
+def _register_account(handler, body):
+    username = (body.get("username") or "").strip()
+    password = body.get("password") or ""
+    if not _username_ok(username):
+        return handler.send_json({"ok": False, "error": "username: 3-32 A-Za-z0-9_.-"}, 400)
+    if len(password) < 6:
+        return handler.send_json({"ok": False, "error": "password min 6"}, 400)
+    user_id = secrets.token_hex(16)
+    salt = secrets.token_bytes(16)
+    try:
+        conn = _users()
+        conn.execute("INSERT INTO users (id, username, salt, hash, created) VALUES (?,?,?,?,?)",
+                     (user_id, username, salt.hex(), _password_hash(password, salt), int(time.time())))
+        token, cookie = _set_session(conn, user_id)
+        conn.commit()
+        conn.close()
+        return handler.send_json({"ok": True, "user": {"id": user_id, "username": username},
+                                  "token": token}, extra_headers={"Set-Cookie": cookie})
+    except sqlite3.IntegrityError:
+        return handler.send_json({"ok": False, "error": "username taken"}, 409)
+    except Exception as exc:
+        return handler.send_json({"ok": False, "error": type(exc).__name__}, 500)
+
+
+def _login_account(handler, body):
+    username = (body.get("username") or "").strip()
+    password = body.get("password") or ""
+    try:
+        conn = _users()
+        row = conn.execute("SELECT id, salt, hash FROM users WHERE username=?", (username,)).fetchone()
+        if not row or not hmac.compare_digest(row[2], _password_hash(password, bytes.fromhex(row[1]))):
+            conn.close()
+            return handler.send_json({"ok": False, "error": "bad login"}, 401)
+        token, cookie = _set_session(conn, row[0])
+        conn.commit()
+        conn.close()
+        return handler.send_json({"ok": True, "user": {"id": row[0], "username": username},
+                                  "token": token}, extra_headers={"Set-Cookie": cookie})
+    except Exception as exc:
+        return handler.send_json({"ok": False, "error": type(exc).__name__}, 500)
+
+
+def _logout_account(handler):
+    token = _session_token(handler)
+    try:
+        conn = _users()
+        if token:
+            conn.execute("DELETE FROM sessions WHERE token=?", (token,))
+            conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    clear = "brief_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+    return handler.send_json({"ok": True}, extra_headers={"Set-Cookie": clear})
+
+
 # ---------------------------------------------------------------- http
 
 CONTENT_TYPES = {
@@ -1228,13 +1403,16 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
-    def send_json(self, obj, code=200):
+    def send_json(self, obj, code=200, extra_headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
+        if extra_headers:
+            for name, value in extra_headers.items():
+                self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -1283,6 +1461,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(video_feed(topic, favs))
         elif path == "/api/subtitles":
             self.send_json(subtitles_for_video(query.get("id", [""])[0]))
+        elif path == "/api/me":
+            user = _session_user(self)
+            self.send_json({"ok": True, "user": user})
+        elif path == "/api/favorites":
+            user = _session_user(self)
+            ids = []
+            if user:
+                conn = _users()
+                ids = [r[0] for r in conn.execute(
+                    "SELECT article_id FROM favorites WHERE user_id=? ORDER BY ts DESC",
+                    (user["id"],)).fetchall()]
+                conn.close()
+            self.send_json({"ok": True, "user": user, "article_ids": ids})
         elif path == "/api/hooks":
             ids = [item for item in query.get("ids", [""])[0].split(",") if item][:30]
             self.send_json({"hooks": hook_map(ids)})
@@ -1305,6 +1496,37 @@ class Handler(BaseHTTPRequestHandler):
             self.static("/index.html")
         else:
             self.static(path)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        body = _json_body(self)
+
+        if path == "/api/register":
+            return _register_account(self, body)
+        if path == "/api/login":
+            return _login_account(self, body)
+        if path == "/api/logout":
+            return _logout_account(self)
+        if path == "/api/favorite":
+            user = _session_user(self)
+            if not user:
+                return self.send_json({"ok": False, "error": "login required"}, 401)
+            article_id = (body.get("article_id") or body.get("id") or "").strip()
+            if not article_id:
+                return self.send_json({"ok": False, "error": "article_id required"}, 400)
+            fav = bool(body.get("favorite", True))
+            conn = _users()
+            if fav:
+                conn.execute("INSERT OR IGNORE INTO favorites (user_id, article_id, ts) VALUES (?,?,?)",
+                             (user["id"], article_id, int(time.time())))
+            else:
+                conn.execute("DELETE FROM favorites WHERE user_id=? AND article_id=?",
+                             (user["id"], article_id))
+            conn.commit()
+            conn.close()
+            return self.send_json({"ok": True, "article_id": article_id, "favorite": fav})
+        return self.send_json({"error": "not found"}, 404)
 
     def article(self, article_id):
         with LOCK:
