@@ -46,6 +46,7 @@ sudo systemctl status brief
 - `GET /api/hooks?ids=<id,id,...>` — русские подсказки к заголовкам
 - `GET /api/refresh` — запустить сбор
 - `GET /api/health` — состояние источников
+- `GET /api/update` — метаданные Android APK (версия, URL, SHA-256)
 
 ## Данные
 
@@ -62,6 +63,27 @@ sudo systemctl status brief
 `manifest.webmanifest` и `sw.js` готовы, но service worker включается
 только на HTTPS (или localhost). После подключения домена приложение
 можно ставить на телефон и читать офлайн.
+
+## Android APK
+
+Нативное Android-приложение лежит в `android/` (Kotlin + Jetpack Compose),
+собирается в `android/app/build/outputs/apk/debug/app-debug.apk`.
+Подробнее: `android/README.md`.
+
+Обновления раздаются тем же сервером: `GET /api/update` читает
+`public/download/brief-update.json` и отдаёт APK из `public/download/`.
+В приложении: **Настройки → Обновление** — проверка, скачивание, установка.
+Работает через домен, `IP:8080`, Tailscale и ручной адрес.
+
+Публикация новой версии: `scripts/publish_android_update.py` (кладёт APK и
+метаданные в `public/download/`). Деплой на сервер — `scripts/deploy_update.ps1`
+(Windows): копирует `app.py` и `public/download/`, перезапускает `brief`.
+Скрипт спросит пароль SSH/sudo.
+
+Важно: APK обновляется поверх установленного только при совпадении подписи.
+Сборки на этой машине подписаны локальным debug-ключом
+(`SHA-256: 5f05f524...`), поэтому новые версии собирайте там же (или
+настройте постоянный keystore). APK из CI с другим ключом не встанет поверх.
 
 ## Словарик
 
