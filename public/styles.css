@@ -1042,3 +1042,16 @@ body {
 @media (min-width: 900px) {
   .card, .e-card { border-radius: var(--radius); }
 }
+
+/* images inside articles */
+
+.a-img {
+  margin: 18px 0; padding: 0; border: 1px solid var(--line);
+  border-radius: var(--radius); overflow: hidden; background: var(--surface-2);
+  box-shadow: var(--shadow-sm);
+}
+.a-img img { display: block; width: 100%; height: auto; object-fit: contain; }
+.a-img figcaption {
+  padding: 8px 10px; font-size: 12px; line-height: 1.45; color: var(--muted);
+  border-top: 1px solid var(--line);
+}

@@ -301,7 +301,7 @@ def decode(raw, content_type=""):
 
 class Blocks(HTMLParser):
     SKIP = {"script", "style", "nav", "header", "footer", "aside", "form",
-            "noscript", "svg", "iframe", "button", "select", "figure"}
+            "noscript", "svg", "iframe", "button", "select"}
     BLOCK = {"p", "h2", "h3", "blockquote", "li"}
     BAD = re.compile(
         r"(cookie|subscribe|sign up|newsletter|advertisement|all rights reserved|"
@@ -313,16 +313,37 @@ class Blocks(HTMLParser):
         r"download the app|available on the app store|join our|"
         r"the post .{0,120} appeared first on|appeared first on)", re.I)
 
-    def __init__(self):
+    def __init__(self, base=""):
         super().__init__(convert_charrefs=True)
         self.skip = 0
         self.tag = None
         self.buf = []
         self.blocks = []
         self.seen = set()
+        self.base = base
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
+        if tag == "img" and self.skip == 0:
+            attr = {k.lower(): (v or "") for k, v in attrs}
+            raw = (attr.get("src") or attr.get("data-src") or attr.get("data-lazy-src")
+                   or attr.get("data-original") or attr.get("data-srcset") or attr.get("srcset")
+                   or attr.get("data-image") or attr.get("data-lazy") or "")
+            if "," in raw and raw.strip().split(",")[0].strip():
+                raw = raw.strip().split(",")[0].strip().split()[0]
+            elif raw.strip().endswith("]") and " " in raw.strip():
+                raw = raw.strip().split()[0]
+            src = _abs_url(html_lib.unescape(raw.strip()), self.base)
+            if src and not re.search(r"(spacer|1x1|pixel|blank\.gif|spacer\.gif|tracking)", src, re.I):
+                key = src.lower()
+                if key not in self.seen:
+                    self.seen.add(key)
+                    self.blocks.append({
+                        "t": "img", "text": "", "src": src,
+                        "alt": (attr.get("alt") or attr.get("title") or "").strip()[:240],
+                        "caption": (attr.get("data-caption") or attr.get("data-title") or attr.get("title") or "").strip()[:240],
+                    })
+            return
         if tag in self.SKIP:
             self.skip += 1
             return
@@ -335,7 +356,11 @@ class Blocks(HTMLParser):
             self.buf = []
 
     def handle_startendtag(self, tag, attrs):
-        if tag.lower() == "br" and self.tag:
+        tag = tag.lower()
+        if tag == "img":
+            self.handle_starttag("img", attrs)
+            return
+        if tag == "br" and self.tag:
             self.buf.append(" ")
 
     def handle_endtag(self, tag):
@@ -371,22 +396,24 @@ class Blocks(HTMLParser):
             self.blocks.append({"t": "p", "text": text})
 
 
-def extract_blocks(page_html):
-    parser = Blocks()
+def extract_blocks(page_html, base=""):
+    parser = Blocks(base)
     try:
         parser.feed(page_html)
     except Exception:
         pass
     blocks = parser.blocks
     paragraphs = [b for b in blocks if b["t"] == "p"]
-    if not paragraphs:
+    images = [b for b in blocks if b["t"] == "img"]
+    if not paragraphs and not images:
         return []
-    if len(paragraphs) < 2 and sum(len(b["text"]) for b in paragraphs) < 400:
-        return []
+    if paragraphs and len(paragraphs) < 2 and sum(len(b["text"]) for b in paragraphs) < 400:
+        if not images:
+            return []
     total = 0
     result = []
     for block in blocks:
-        total += len(block["text"])
+        total += len(block.get("text", ""))
         if total > 16000:
             break
         result.append(block)
@@ -402,13 +429,18 @@ def clean_blocks(blocks, title):
     junk = re.compile(
         r"^(categories\s+computers|our readers' most-wanted|"
         r"michael larabel is the principal author|news,\s*deals,\s*reviews)", re.I)
+    def is_img(block):
+        return block.get("t") == "img" and bool(block.get("src"))
+
     result = [b for b in blocks
-              if b["text"].strip() and normalize(b["text"]) != title_key
-              and not junk.search(b["text"].strip())]
+              if (is_img(b) or b.get("text", "").strip())
+              and (is_img(b) or normalize(b["text"]) != title_key)
+              and not junk.search(b.get("text", "").strip())]
     real = [b for b in result if b["t"] == "p"]
-    if not real:
+    images = [b for b in result if b["t"] == "img"]
+    if not real and not images:
         return []
-    if len(real) < 2 and sum(len(b["text"]) for b in real) < 400:
+    if not images and len(real) < 2 and sum(len(b["text"]) for b in real) < 400:
         return []
     sentence = re.compile(r"[.!?]")
     while len(result) > 2:
@@ -1297,7 +1329,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             raw, content_type = fetch_bytes(article["link"], timeout=20)
             page = decode(raw, content_type)
-            result["paragraphs"] = clean_blocks(extract_blocks(page), article["title"])
+            result["paragraphs"] = clean_blocks(extract_blocks(page, article["link"]), article["title"])
             found_image = page_image(page)
             if found_image and not result.get("image"):
                 result["image"] = found_image
@@ -1310,7 +1342,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with open(body_file, "r", encoding="utf-8") as handle:
                     feed_html = handle.read()
-                feed_blocks = clean_blocks(extract_blocks(feed_html), article["title"])
+                feed_blocks = clean_blocks(extract_blocks(feed_html, article["link"]), article["title"])
             except Exception:
                 feed_blocks = []
 

@@ -1047,7 +1047,11 @@ function articleHtml(article) {
   const body = (article.paragraphs || []).map((block) =>
     block.t === "h"
       ? `<h2>${esc(block.text)}</h2>`
-      : `<p>${textHtml(block.text)}</p>`
+      : block.t === "img"
+        ? `<figure class="a-img"><img src="${esc(block.src)}" alt="${esc(block.alt || "")}"
+             loading="lazy" onerror="this.parentNode.remove()">${
+             block.caption ? `<figcaption>${esc(block.caption)}</figcaption>` : ""}</figure>`
+        : `<p>${textHtml(block.text)}</p>`
   ).join("");
   const note = article.partial
     ? `<div class="a-note">Сайт не отдал полный текст — здесь только описание.
