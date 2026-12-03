@@ -222,7 +222,7 @@ class BriefApi(
     private fun health(base: String): Boolean {
         val request = Request.Builder()
             .url("$base/api/health")
-            .header("User-Agent", "BRIEF-Android/2.2")
+            .header("User-Agent", "BRIEF-Android/2.3")
             .build()
         probe.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return false
@@ -234,7 +234,7 @@ class BriefApi(
     private fun getJson(url: String): JSONObject {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "BRIEF-Android/2.2")
+            .header("User-Agent", "BRIEF-Android/2.3")
             .apply {
                 session.token()?.let { header("Authorization", "Bearer $it") }
             }
@@ -250,7 +250,7 @@ class BriefApi(
     private fun postJson(url: String, body: JSONObject): Pair<Int, JSONObject> {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "BRIEF-Android/2.2")
+            .header("User-Agent", "BRIEF-Android/2.3")
             .apply {
                 session.token()?.let { header("Authorization", "Bearer $it") }
             }

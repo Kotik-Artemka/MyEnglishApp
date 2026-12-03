@@ -25,6 +25,7 @@ data class UpdateUiState(
     val progress: Float = 0f,
     val downloaded: Boolean = false,
     val downloadedPath: String? = null,
+    val prompt: Boolean = false,
     val status: String = "",
     val error: Boolean = false,
 )
@@ -44,6 +45,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val api = BriefApi(endpoints, session)
     private val updates = UpdateManager(app)
     private val installed = updates.installedVersion()
+    private val prefs = app.getSharedPreferences("brief-updates", 0)
 
     private val _ui = MutableStateFlow(
         SettingsUiState(
@@ -129,7 +131,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun checkForUpdates(force: Boolean = false, silent: Boolean = false) {
+    fun checkForUpdates(
+        force: Boolean = false,
+        silent: Boolean = false,
+        allowPrompt: Boolean = true,
+    ) {
         val update = _ui.value.update
         if (update.checking || update.downloading) return
         if (!force && update.info != null) return
@@ -148,12 +154,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 val info = api.updateInfo(base)
                 val current = _ui.value.update.currentVersionCode
                 val available = info.versionCode > current
+                val prompt = allowPrompt && available && info.versionCode > skippedVersion()
                 _ui.update {
                     it.copy(
                         update = it.update.copy(
                             checking = false,
                             info = info,
                             available = available,
+                            prompt = prompt,
                             error = false,
                             status = if (available) {
                                 "Доступна версия ${info.versionName}"
@@ -177,7 +185,25 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun downloadUpdate() {
+    fun showPrompt() {
+        if (_ui.value.update.available) {
+            _ui.update { it.copy(update = it.update.copy(prompt = true)) }
+        }
+    }
+
+    fun dismissPrompt() {
+        _ui.value.update.info?.let { info ->
+            prefs.edit().putInt("skipped_version_code", info.versionCode).apply()
+        }
+        _ui.update { it.copy(update = it.update.copy(prompt = false)) }
+    }
+
+    fun startUpdate() {
+        if (_ui.value.update.downloading) return
+        downloadUpdate(autoInstall = true)
+    }
+
+    fun downloadUpdate(autoInstall: Boolean = false) {
         val update = _ui.value.update
         val info = update.info ?: return
         if (update.downloading) return
@@ -225,6 +251,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                         ),
                     )
                 }
+                if (autoInstall) installFile(file)
             } catch (error: Exception) {
                 _ui.update {
                     it.copy(
@@ -284,6 +311,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update {
                     it.copy(
                         update = it.update.copy(
+                            prompt = false,
                             error = false,
                             status = "Открыто окно установки. Подтверди обновление.",
                         ),
@@ -312,4 +340,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
         return null
     }
+
+    private fun skippedVersion(): Int = prefs.getInt("skipped_version_code", 0)
 }

@@ -64,7 +64,7 @@ class UpdateManager(context: Context) {
 
             val request = Request.Builder()
                 .url(info.url)
-                .header("User-Agent", "BRIEF-Android/2.2")
+                .header("User-Agent", "BRIEF-Android/2.3")
                 .build()
             try {
                 client.newCall(request).execute().use { response ->

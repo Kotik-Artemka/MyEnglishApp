@@ -20,15 +20,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,6 +54,7 @@ import com.lito.brief.feature.account.AccountRoute
 import com.lito.brief.feature.articles.ArticlesRoute
 import com.lito.brief.feature.articles.ArticlesViewModel
 import com.lito.brief.feature.settings.SettingsRoute
+import com.lito.brief.feature.settings.UpdateUiState
 import com.lito.brief.feature.settings.SettingsViewModel
 import com.lito.brief.feature.vocabulary.CardsRoute
 import com.lito.brief.feature.vocabulary.VocabularyRoute
@@ -105,10 +110,7 @@ private fun BriefApp() {
                     if (settingsState.update.available && !settingsState.update.downloading) {
                         UpdateBar(
                             version = settingsState.update.info?.versionName.orEmpty(),
-                            onClick = {
-                                settingsFromAccount = false
-                                overlay = Overlay.SETTINGS
-                            },
+                            onClick = settingsVm::showPrompt,
                         )
                     }
                     BriefBottomBar(selected = tab, onSelect = { tab = it })
@@ -151,6 +153,15 @@ private fun BriefApp() {
             }
         }
     }
+
+    if (settingsState.update.prompt && settingsState.update.available) {
+        UpdateDialog(
+            state = settingsState.update,
+            onDismiss = settingsVm::dismissPrompt,
+            onUpdate = settingsVm::startUpdate,
+            onInstall = settingsVm::installUpdate,
+        )
+    }
 }
 
 @Composable
@@ -185,6 +196,97 @@ private fun UpdateBar(version: String, onClick: () -> Unit) {
                 color = BriefColors.accent,
             )
         }
+    }
+}
+
+@Composable
+private fun UpdateDialog(
+    state: UpdateUiState,
+    onDismiss: () -> Unit,
+    onUpdate: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!state.downloading) onDismiss() },
+        dismissButton = if (state.downloading) {
+            null
+        } else {
+            {
+                TextButton(onClick = onDismiss) {
+                    Text("Позже")
+                }
+            }
+        },
+        confirmButton = {
+            if (state.downloading) {
+                TextButton(onClick = {}, enabled = false) {
+                    Text("Скачиваю…")
+                }
+            } else if (state.downloaded) {
+                TextButton(onClick = onInstall) {
+                    Text("Установить")
+                }
+            } else {
+                TextButton(onClick = onUpdate) {
+                    Text("Обновить")
+                }
+            }
+        },
+        title = {
+            val versionName = state.info?.versionName
+            Text(
+                if (versionName.isNullOrBlank()) "Обновление" else "Обновление $versionName",
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.info?.let { info ->
+                    Text(
+                        "Версия ${info.versionName} · ${formatSize(info.size)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (info.changelog.isNotBlank()) {
+                        Text(
+                            "Что нового: ${info.changelog}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BriefColors.muted,
+                        )
+                    }
+                }
+                if (state.downloading) {
+                    LinearProgressIndicator(
+                        progress = { state.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = BriefColors.accent,
+                        trackColor = BriefColors.surface2,
+                    )
+                    Text(
+                        "Скачано ${(state.progress * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BriefColors.muted,
+                    )
+                }
+                if (state.status.isNotBlank()) {
+                    Text(
+                        state.status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.error) BriefColors.danger else BriefColors.muted,
+                    )
+                }
+            }
+        },
+    )
+}
+
+private fun formatSize(bytes: Long): String {
+    if (bytes <= 0) return "размер неизвестен"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 0.1) {
+        String.format(java.util.Locale.US, "%.1f МБ", mb)
+    } else {
+        "${(bytes / 1024).coerceAtLeast(1)} КБ"
     }
 }
 

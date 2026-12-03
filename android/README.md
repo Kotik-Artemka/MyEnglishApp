@@ -25,7 +25,7 @@ Debug APK output:
 android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Current build result: `app-debug.apk`, package `com.lito.brief`, versionName `2.2.0` (versionCode `3`), minSdk `26`, targetSdk `35`. `./gradlew assembleDebug` and `./gradlew lintDebug` pass. No Android device/emulator was attached for runtime smoke-testing.
+Current build result: `app-debug.apk`, package `com.lito.brief`, versionName `2.3.0` (versionCode `4`), minSdk `26`, targetSdk `35`. `./gradlew assembleDebug` and `./gradlew lintDebug` pass. No Android device/emulator was attached for runtime smoke-testing.
 
 ## Screens
 
@@ -90,13 +90,13 @@ The app checks `GET /api/update` on startup and from **Настройки → О
 ```json
 {
   "ok": true,
-  "version_code": 3,
-  "version_name": "2.2.0",
-  "url": "https://brief.litoai.site/download/brief-2.2.0.apk",
-  "size": 18078127,
+  "version_code": 4,
+  "version_name": "2.3.0",
+  "url": "https://brief.litoai.site/download/brief-2.3.0.apk",
+  "size": 18094515,
   "sha256": "...",
   "changelog": "Что нового",
-  "published": "2026-12-03",
+  "published": "2026-12-04",
   "min_sdk": 26,
   "mandatory": false
 }

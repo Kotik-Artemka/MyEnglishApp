@@ -61,8 +61,8 @@ fun SettingsRoute(
         onSave = vm::saveManual,
         onReset = vm::resetEndpoint,
         onSync = onSync,
-        onCheckUpdate = { vm.checkForUpdates(force = true) },
-        onDownloadUpdate = vm::downloadUpdate,
+        onCheckUpdate = { vm.checkForUpdates(force = true, allowPrompt = false) },
+        onDownloadUpdate = { vm.startUpdate() },
         onInstallUpdate = vm::installUpdate,
     )
 }
