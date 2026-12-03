@@ -46,6 +46,7 @@ sudo systemctl status brief
 - `GET /api/hooks?ids=<id,id,...>` — русские подсказки к заголовкам
 - `GET /api/refresh` — запустить сбор
 - `GET /api/health` — состояние источников
+- `GET /api/update` — метаданные Android APK (версия, URL, SHA-256)
 
 ## Данные
 
@@ -68,6 +69,11 @@ sudo systemctl status brief
 Нативное Android-приложение лежит в `android/` (Kotlin + Jetpack Compose),
 собирается в `android/app/build/outputs/apk/debug/app-debug.apk`.
 Подробнее: `android/README.md`.
+
+Обновления раздаются тем же сервером: `GET /api/update` читает
+`public/download/brief-update.json` и отдаёт APK из `public/download/`.
+В приложении: **Настройки → Обновление** — проверка, скачивание, установка.
+Работает через домен, `IP:8080`, Tailscale и ручной адрес.
 
 ## Словарик
 

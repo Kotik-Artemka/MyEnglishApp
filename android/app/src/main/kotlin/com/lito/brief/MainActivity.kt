@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,6 +50,7 @@ import com.lito.brief.feature.account.AccountRoute
 import com.lito.brief.feature.articles.ArticlesRoute
 import com.lito.brief.feature.articles.ArticlesViewModel
 import com.lito.brief.feature.settings.SettingsRoute
+import com.lito.brief.feature.settings.SettingsViewModel
 import com.lito.brief.feature.vocabulary.CardsRoute
 import com.lito.brief.feature.vocabulary.VocabularyRoute
 
@@ -78,9 +81,12 @@ private enum class Overlay { ACCOUNT, SETTINGS }
 private fun BriefApp() {
     var tab by rememberSaveable { mutableStateOf(RootTab.FEED) }
     var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
+    var settingsFromAccount by rememberSaveable { mutableStateOf(true) }
 
     val articlesVm: ArticlesViewModel = viewModel()
+    val settingsVm: SettingsViewModel = viewModel()
     val articlesState by articlesVm.ui.collectAsState()
+    val settingsState by settingsVm.ui.collectAsState()
     val articleOpen = tab == RootTab.FEED && articlesState.selectedId != null
     val chromeVisible = overlay == null && !articleOpen
 
@@ -95,7 +101,18 @@ private fun BriefApp() {
         containerColor = BriefColors.bg,
         bottomBar = {
             if (chromeVisible) {
-                BriefBottomBar(selected = tab, onSelect = { tab = it })
+                Column {
+                    if (settingsState.update.available && !settingsState.update.downloading) {
+                        UpdateBar(
+                            version = settingsState.update.info?.versionName.orEmpty(),
+                            onClick = {
+                                settingsFromAccount = false
+                                overlay = Overlay.SETTINGS
+                            },
+                        )
+                    }
+                    BriefBottomBar(selected = tab, onSelect = { tab = it })
+                }
             }
         },
     ) { padding ->
@@ -107,13 +124,17 @@ private fun BriefApp() {
             when (overlay) {
                 Overlay.ACCOUNT -> AccountRoute(
                     onBack = { overlay = null },
-                    onOpenSettings = { overlay = Overlay.SETTINGS },
+                    onOpenSettings = {
+                        settingsFromAccount = true
+                        overlay = Overlay.SETTINGS
+                    },
                     onAccountChanged = { articlesVm.refreshFavorites() },
                 )
 
                 Overlay.SETTINGS -> SettingsRoute(
-                    onBack = { overlay = Overlay.ACCOUNT },
+                    onBack = { overlay = if (settingsFromAccount) Overlay.ACCOUNT else null },
                     onSync = articlesVm::sync,
+                    vm = settingsVm,
                 )
 
                 null -> when (tab) {
@@ -128,6 +149,41 @@ private fun BriefApp() {
                     RootTab.VOCAB -> VocabularyRoute()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBar(version: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        BriefDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BriefColors.accentSoft)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                tint = BriefColors.accent,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (version.isBlank()) "Доступно обновление" else "Доступно обновление $version",
+                fontSize = 12.sp,
+                color = BriefColors.text,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Открыть",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BriefColors.accent,
+            )
         }
     }
 }

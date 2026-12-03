@@ -22,6 +22,7 @@ include(
     ":core:network",
     ":core:dictionary",
     ":core:ui",
+    ":core:update",
     ":feature:articles",
     ":feature:vocabulary",
     ":feature:settings",

@@ -22,7 +22,9 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lito.brief.core.model.RemoteEndpoint
+import com.lito.brief.core.model.UpdateInfo
 import com.lito.brief.core.ui.BriefButton
 import com.lito.brief.core.ui.BriefCard
 import com.lito.brief.core.ui.BriefColors
@@ -58,6 +61,9 @@ fun SettingsRoute(
         onSave = vm::saveManual,
         onReset = vm::resetEndpoint,
         onSync = onSync,
+        onCheckUpdate = { vm.checkForUpdates(force = true) },
+        onDownloadUpdate = vm::downloadUpdate,
+        onInstallUpdate = vm::installUpdate,
     )
 }
 
@@ -70,6 +76,9 @@ private fun SettingsScreen(
     onSave: () -> Unit,
     onReset: () -> Unit,
     onSync: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
 ) {
     Column(
         Modifier
@@ -171,6 +180,89 @@ private fun SettingsScreen(
                 )
             }
 
+            Section("ОБНОВЛЕНИЕ") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.SystemUpdate,
+                        contentDescription = null,
+                        tint = BriefColors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Версия ${state.update.currentVersionName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        state.update.info?.let { info ->
+                            Text(
+                                if (state.update.available) {
+                                    "Доступна ${info.versionName} · ${formatSize(info.size)}"
+                                } else {
+                                    "Последняя: ${info.versionName}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = BriefColors.muted,
+                            )
+                        }
+                    }
+                }
+                state.update.info?.let { info ->
+                    if (state.update.available) {
+                        UpdateDetails(info)
+                    }
+                }
+                if (state.update.downloading) {
+                    LinearProgressIndicator(
+                        progress = { state.update.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = BriefColors.accent,
+                        trackColor = BriefColors.surface2,
+                    )
+                    Text(
+                        "Скачано ${(state.update.progress * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BriefColors.muted,
+                    )
+                }
+                if (state.update.status.isNotBlank()) {
+                    Text(
+                        state.update.status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.update.error) BriefColors.danger else BriefColors.muted,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BriefButton(
+                        text = if (state.update.checking) "Проверяю…" else "Проверить",
+                        onClick = onCheckUpdate,
+                        icon = Icons.Outlined.Refresh,
+                        enabled = !state.update.checking && !state.update.downloading,
+                        accent = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.update.available) {
+                        BriefButton(
+                            text = when {
+                                state.update.downloading -> "Скачиваю…"
+                                state.update.downloaded -> "Установить"
+                                else -> "Скачать"
+                            },
+                            onClick = if (state.update.downloaded) onInstallUpdate else onDownloadUpdate,
+                            enabled = !state.update.downloading,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Text(
+                    "APK скачивается с выбранного сервера: домен или IP:8080. " +
+                        "Перед установкой Android попросит подтверждение. Аккаунт, слова и статьи сохраняются.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BriefColors.dim,
+                )
+            }
+
             Section("О ПРИЛОЖЕНИИ") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -181,7 +273,7 @@ private fun SettingsScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "BRIEF 2.1",
+                        "BRIEF ${state.update.currentVersionName}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -213,6 +305,33 @@ private fun Section(title: String, content: @Composable () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             content()
         }
+    }
+}
+
+@Composable
+private fun UpdateDetails(info: UpdateInfo) {
+    if (info.changelog.isBlank()) return
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            "ЧТО НОВОГО",
+            style = MaterialTheme.typography.labelSmall,
+            color = BriefColors.dim,
+        )
+        Text(
+            info.changelog,
+            style = MaterialTheme.typography.bodySmall,
+            color = BriefColors.muted,
+        )
+    }
+}
+
+private fun formatSize(bytes: Long): String {
+    if (bytes <= 0) return "размер неизвестен"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 0.1) {
+        String.format(java.util.Locale.US, "%.1f МБ", mb)
+    } else {
+        "${(bytes / 1024).coerceAtLeast(1)} КБ"
     }
 }
 

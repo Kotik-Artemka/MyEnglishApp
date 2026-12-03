@@ -87,3 +87,20 @@ data class RemoteEndpoint(
 ) {
     enum class Kind { DOMAIN, LAN, TAILSCALE, MANUAL }
 }
+
+data class UpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val url: String,
+    val sha256: String = "",
+    val size: Long = 0L,
+    val changelog: String = "",
+    val published: String = "",
+    val minSdk: Int = 26,
+    val mandatory: Boolean = false,
+)
+
+data class InstalledVersion(
+    val versionCode: Int,
+    val versionName: String,
+)

@@ -1388,7 +1388,11 @@ CONTENT_TYPES = {
     ".png": "image/png",
     ".ico": "image/x-icon",
     ".webmanifest": "application/manifest+json",
+    ".apk": "application/vnd.android.package-archive",
 }
+
+ANDROID_UPDATE_DIR = os.path.join(PUBLIC, "download")
+ANDROID_UPDATE_META = os.path.join(ANDROID_UPDATE_DIR, "brief-update.json")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1489,6 +1493,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "feeds": feeds, "articles": articles,
                             "updated": updated, "refreshing": refreshing,
                             "uptime": int(time.time())})
+        elif path == "/api/update":
+            self.android_update()
         elif path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
@@ -1592,6 +1598,58 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.send_json(result)
 
+    def android_update(self):
+        if not os.path.isfile(ANDROID_UPDATE_META):
+            self.send_json({"ok": False, "error": "update metadata not found"}, 404)
+            return
+        try:
+            with open(ANDROID_UPDATE_META, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except Exception as exc:
+            self.send_json({"ok": False, "error": "bad update metadata: %s" % exc}, 500)
+            return
+
+        apk_name = os.path.basename(str(meta.get("apk") or "brief.apk"))
+        apk_path = os.path.join(ANDROID_UPDATE_DIR, apk_name)
+        if not os.path.isfile(apk_path):
+            self.send_json({"ok": False, "error": "apk not found"}, 404)
+            return
+
+        host = (self.headers.get("Host") or "localhost:8080").strip()
+        scheme = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if scheme not in ("http", "https"):
+            scheme = "https" if self.headers.get("X-Forwarded-Ssl") == "on" else "http"
+        base = "%s://%s" % (scheme, host)
+        apk_url = "%s/download/%s" % (base, urllib.parse.quote(apk_name))
+
+        digest = hashlib.sha256()
+        with open(apk_path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+
+        changelog = meta.get("changelog") or meta.get("notes") or ""
+        if isinstance(changelog, list):
+            changelog = "\n".join(str(item) for item in changelog)
+
+        def pick(*names, default=None):
+            for name in names:
+                if name in meta and meta[name] is not None:
+                    return meta[name]
+            return default
+
+        self.send_json({
+            "ok": True,
+            "version_code": int(pick("version_code", "versionCode", default=0) or 0),
+            "version_name": str(pick("version_name", "versionName", default="") or ""),
+            "url": apk_url,
+            "size": os.path.getsize(apk_path),
+            "sha256": digest.hexdigest(),
+            "changelog": str(changelog),
+            "published": str(pick("published", default="") or ""),
+            "min_sdk": int(pick("min_sdk", "minSdk", default=26) or 26),
+            "mandatory": bool(pick("mandatory", default=False)),
+        })
+
     def static(self, path):
         if path in ("", "/"):
             path = "/index.html"
@@ -1604,6 +1662,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "not found"}, 404)
             return
         extension = os.path.splitext(full)[1].lower()
+        if extension == ".apk":
+            self.send_response(200)
+            self.send_header("Content-Type", CONTENT_TYPES[".apk"])
+            self.send_header("Content-Length", str(os.path.getsize(full)))
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.end_headers()
+            with open(full, "rb") as handle:
+                shutil.copyfileobj(handle, self.wfile, 256 * 1024)
+            return
         with open(full, "rb") as handle:
             body = handle.read()
         self.send_response(200)

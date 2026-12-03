@@ -6,6 +6,7 @@ import com.lito.brief.core.model.AuthResult
 import com.lito.brief.core.model.Paragraph
 import com.lito.brief.core.model.RemoteEndpoint
 import com.lito.brief.core.model.RemoteUser
+import com.lito.brief.core.model.UpdateInfo
 import com.lito.brief.core.model.WordSense
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -164,6 +165,33 @@ class BriefApi(
             }.getOrDefault(false)
         }
 
+    suspend fun updateInfo(base: String): UpdateInfo = withContext(Dispatchers.IO) {
+        val json = getJson("$base/api/update")
+        val code = json.optInt("version_code", json.optInt("versionCode", 0))
+        val name = json.optString("version_name", json.optString("versionName", "")).trim()
+        val rawUrl = json.optString("url", "").trim()
+        val url = when {
+            rawUrl.startsWith("http://") || rawUrl.startsWith("https://") -> rawUrl
+            rawUrl.startsWith("/") -> base.trimEnd('/') + rawUrl
+            rawUrl.isNotEmpty() -> base.trimEnd('/') + "/" + rawUrl
+            else -> ""
+        }
+        check(code > 0 && name.isNotEmpty() && url.isNotEmpty()) {
+            "Bad update response"
+        }
+        UpdateInfo(
+            versionCode = code,
+            versionName = name,
+            url = url,
+            sha256 = json.optString("sha256", "").trim(),
+            size = json.optLong("size", 0L),
+            changelog = json.optString("changelog", "").trim(),
+            published = json.optString("published", "").trim(),
+            minSdk = json.optInt("min_sdk", 26),
+            mandatory = json.optBoolean("mandatory", false),
+        )
+    }
+
     private fun authRequest(url: String, username: String, password: String): AuthResult {
         return try {
             val body = JSONObject()
@@ -194,7 +222,7 @@ class BriefApi(
     private fun health(base: String): Boolean {
         val request = Request.Builder()
             .url("$base/api/health")
-            .header("User-Agent", "BRIEF-Android/2.1")
+            .header("User-Agent", "BRIEF-Android/2.2")
             .build()
         probe.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return false
@@ -206,7 +234,7 @@ class BriefApi(
     private fun getJson(url: String): JSONObject {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "BRIEF-Android/2.1")
+            .header("User-Agent", "BRIEF-Android/2.2")
             .apply {
                 session.token()?.let { header("Authorization", "Bearer $it") }
             }
@@ -222,7 +250,7 @@ class BriefApi(
     private fun postJson(url: String, body: JSONObject): Pair<Int, JSONObject> {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "BRIEF-Android/2.1")
+            .header("User-Agent", "BRIEF-Android/2.2")
             .apply {
                 session.token()?.let { header("Authorization", "Bearer $it") }
             }

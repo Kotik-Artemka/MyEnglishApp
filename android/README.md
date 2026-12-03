@@ -25,7 +25,7 @@ Debug APK output:
 android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Current build result: `app-debug.apk`, package `com.lito.brief`, versionName `2.1.0`, minSdk `26`, targetSdk `35`. `./gradlew assembleDebug` and `./gradlew lintDebug` pass. No Android device/emulator was attached for runtime smoke-testing.
+Current build result: `app-debug.apk`, package `com.lito.brief`, versionName `2.2.0` (versionCode `3`), minSdk `26`, targetSdk `35`. `./gradlew assembleDebug` and `./gradlew lintDebug` pass. No Android device/emulator was attached for runtime smoke-testing.
 
 ## Screens
 
@@ -81,9 +81,43 @@ https://brief.litoai.site
 http://100.83.113.123:8080
 ```
 
+## In-app updates
+
+The app checks `GET /api/update` on startup and from **Настройки → Обновление**. The server reads `public/download/brief-update.json`, serves the referenced APK from `public/download/`, and returns an absolute download URL built from the current `Host` / `X-Forwarded-Proto`. The same mechanism therefore works through `https://brief.litoai.site`, `http://192.168.1.150:8080`, Tailscale, and a manual endpoint.
+
+`/api/update` response fields:
+
+```json
+{
+  "ok": true,
+  "version_code": 3,
+  "version_name": "2.2.0",
+  "url": "https://brief.litoai.site/download/brief-2.2.0.apk",
+  "size": 18078127,
+  "sha256": "...",
+  "changelog": "Что нового",
+  "published": "2026-12-03",
+  "min_sdk": 26,
+  "mandatory": false
+}
+```
+
+The client downloads the APK with a long read timeout, verifies `size` and `sha256`, stores it in the app-specific `updates/` directory, and opens the system package installer through `FileProvider`. Android asks the user to allow installs from BRIEF (`REQUEST_INSTALL_PACKAGES` / `ACTION_MANAGE_UNKNOWN_APP_SOURCES`) and then to confirm the update. Accounts, articles, words, favorites, and settings are not touched.
+
+To publish a new version:
+
+1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`.
+2. Build `./gradlew assembleDebug`.
+3. Copy the APK to `public/download/brief-<version>.apk`.
+4. Update `public/download/brief-update.json` (`version_code`, `version_name`, `apk`, `size`, `sha256`, `changelog`, `published`).
+5. Deploy/pull the server files. The server computes the SHA-256 itself, so the hash field is informational.
+
+If `/api/update` or the metadata file is missing, the app simply shows an update check error and continues working offline. The update feature never blocks startup or cached content.
+
 ## API used
 
 - `GET /api/health`
+- `GET /api/update`
 - `GET /api/articles?cat=all`
 - `GET /api/article?id=...`
 - `GET /api/hooks?ids=...`
@@ -96,7 +130,7 @@ http://100.83.113.123:8080
 - `GET /api/favorites`
 - `POST /api/favorite`
 
-No server changes were made.
+The server change for updates is limited to `GET /api/update`, the `.apk` content type/streaming in the static handler, and the `public/download/` files.
 
 ## Module structure
 
@@ -106,11 +140,12 @@ core/model              article, paragraph, word, account, endpoint models
 core/network            OkHttp client, health checks, endpoint discovery, auth/session, favorites
 core/storage            SQLite schema, article cache, favorites, word/spaced-repetition storage
 core/dictionary         bundled 20,036-word English→Russian dictionary and offline glossing
+core/update             APK download, SHA-256 verification, FileProvider install flow
 core/ui                 BRIEF theme and shared Compose components
 feature/articles        offline feed, article reader, word sheet, translator, repository, view model
 feature/vocabulary      wordbook, manual add, search/filters, word cards, repository, view models
 feature/account         register/login/logout, account state, favorites count
-feature/settings        server discovery, manual endpoint, sync controls, app info
+feature/settings        server discovery, manual endpoint, update check/download, sync controls, app info
 ```
 
 Feature modules do not depend on `app/`; `app/` wires dependencies.
